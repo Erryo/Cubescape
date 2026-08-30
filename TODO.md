@@ -2,7 +2,12 @@
 
 ## Allgemein
 
-- Keybind Menue  
+- Verwirrungsstein
+- Bewegliche Steine
+- Effekte finden & aufkleben
+- Zielstein(e)
+
+- Keybind Menü
 
 ### Bugs
 
@@ -10,13 +15,10 @@
 
 ### Marius
 
-- Engine
-  - Level-Editor
+- Schwacher-Boden
 
 ### Freddi
 
 - Menü
 - Gameoverlay
 - Pausemenü
-
-## Fixed Bugs

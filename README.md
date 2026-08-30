@@ -1,10 +1,12 @@
 # Cubescape
+
 Small Puzzle Game for playing while lessons
 
 ## Allgemein
 
 ### Funktionsweise
-- Umkippen 
+
+- Umkippen
 - Die Form des Spielsteins ist levelabhängig
 - keine Grenze fuer die Nutzung von Effekten
 - Perspektive
@@ -19,30 +21,28 @@ Small Puzzle Game for playing while lessons
 - Effekten werden nicht vor dem Start des Levels gewaehlt, sondern (auf dem Boden) im Level gefunden und dann auf einer Seite "geklebt"
 
 ### Quality Of Life Features
+
 - GUI, um zu zeigen, was fuer Effekten auf welcher Seite man hat
 
+## Steine/Hindernisse
 
-
-## Steine/Hindernisse 
 - Spikes, man stirbt sofort, es sei denn, man hat Ruestung auf die Seite, mit der man auf dem Stein tritt
 - Bewegliche Steine/Barriere
 - Loch
 - Stein (einfache Wand)
--  Verwirrungs-Stein, der die Steuerung vorübergehend ändert, rechts wird links , vorne wird hinten. Leicht versteckt.Nachdem man dadrauf getreten ist, kann man den Stein sehen 
-- Schwacher Boden: Man kann nur einmal auf dem Stein treten. Nachdem man den Stein verlaessen hat, verschwindet der. 
-
-
+- Verwirrungs-Stein, der die Steuerung vorübergehend ändert, rechts wird links , vorne wird hinten. Leicht versteckt.Nachdem man dadrauf getreten ist, kann man den Stein sehen
+- Schwacher Boden: Man kann nur einmal auf dem Stein treten. Nachdem man den Stein verlassen hat, verschwindet der.
 
 ## Effekte
-- Portal -> Man kann bestimmte Steine "ignorieren" 
+
+- Portal -> Man kann bestimmte Steine "ignorieren"
 - Ruestung -> Man stirbt nicht,wenn man auf z.B. einem Spike tritt . Es gibt zwei Arten: einmalige und permanente Ruestung
 - Dash -> Man Dasht 2 Felder weiter, überspringt also eins nach dem umkippen. -> in diesem Zug 3 Felder gegangen --> Overpowered?
 
-## Vielleicht 
+## Vielleicht
+
 - Hotkey zum Kamera vom Spieler lösen, um das Level anzuschauen
 
-
-
-
 Anmerkung: Spielstein != Stein: Spielstein -> der Spieler/-in; Stein  -> Hindernisse.  
+
 ## Offene Fragen
