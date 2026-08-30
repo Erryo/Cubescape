@@ -35,10 +35,11 @@ pub const Level = struct {
             entry.value_ptr.materials[0].shader = shader;
         }
     }
+
     pub fn draw_grid_shader(self: *Level, shader: rl.Shader) void {
         for (self.grid orelse return, 0..) |row, i| {
             for (row, 0..) |block, j| {
-                if (block.id != .empty) {
+                if (block != .empty) {
                     const pos = self.idx_to_coord(i, j);
                     if (self.models == null) {
                         rl.drawCube(pos, 1, 1, 1, .red);

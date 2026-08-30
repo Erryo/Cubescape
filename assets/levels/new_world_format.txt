@@ -1,0 +1,81 @@
+LevelId
+width;length(world size)
+w*l*h player size
+[spawnpoint]
+x;y
+x;y
+[endpoint]
+x;y
+x;y
+[blocks]
+x;y;type;specific data 
+x;y;type;specific data 
+x;y;type;specific data 
+[light]
+x;y;z;specific data 
+
+
+## Example
+10;10
+1*1*2
+[spawnpoint]
+6;7
+[endpoint]
+0;0
+[blocks]
+0;0;green;
+2;0;simple;
+4;0;simple;
+5;0;simple;
+7;0;simple;
+8;0;simple;
+9;0;blue;
+0;1;simple;
+1;1;simple;
+5;1;simple;
+6;1;simple;
+7;1;simple;
+9;1;simple;
+1;2;simple;
+2;2;simple;
+4;2;simple;
+6;2;simple;
+2;3;simple;
+3;3;simple;
+4;3;simple;
+5;3;simple;
+6;3;simple;
+7;3;simple;
+8;3;simple;
+3;4;red;
+4;4;simple;
+5;4;wall;
+6;4;simple;
+7;4;simple;
+8;4;simple;
+3;5;simple;
+5;5;wall;
+6;5;wall;
+7;5;simple;
+3;6;simple;
+5;6;simple;
+6;6;simple;
+7;6;simple;
+8;6;simple;
+5;7;simple;
+6;7;simple;
+7;7;simple;
+8;7;simple;
+5;8;simple;
+6;8;simple;
+7;8;simple;
+8;8;simple;
+0;9;red;
+1;9;simple;
+5;9;simple;
+6;9;simple;
+7;9;simple;
+8;9;simple;
+9;9;simple;
+[light]
+0;10;10;
