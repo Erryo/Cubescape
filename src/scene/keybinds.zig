@@ -1,11 +1,10 @@
 const rl = @import("raylib");
 const std = @import("std");
 const json = std.json;
+const platform = @import("../core/platform.zig");
 const Path = "assets/";
 const json_suffix = ".json";
 pub const BindDict = std.AutoHashMap(KeyName, Bind);
-
-const MaxBytesRead: usize = std.math.maxInt(usize);
 pub const BindList = struct {
     binds: BindDict,
     allocator: std.mem.Allocator,
@@ -35,43 +34,42 @@ pub const BindList = struct {
         };
     }
 
+    /// Speichert die Belegung des Spielers. Die Vorgaben in assets/ bleiben unveraendert.
     pub fn export_json(self: BindList, name: []const u8) !void {
-        std.debug.print("Exporting Keybinds name:{s}\n", .{name});
         var writer = std.Io.Writer.Allocating.init(self.allocator);
         defer writer.deinit();
 
         var stringify = std.json.Stringify{ .options = .{}, .writer = &writer.writer };
         try stringify.write(self);
-
-        const json_data = try writer.toOwnedSlice();
-        defer self.allocator.free(json_data);
-
-        const full_path = try std.mem.concat(self.allocator, u8, &[_][]const u8{ Path, name, json_suffix });
-        defer self.allocator.free(full_path);
-
-        const file = try std.fs.cwd().createFile(full_path, .{ .truncate = true });
-        defer file.close();
-        var w = file.writer(&[_]u8{});
-        const file_writer = &w.interface;
-        try file_writer.writeAll(json_data);
-        try file_writer.flush();
+        platform.save(name, writer.written());
     }
 
+    /// Laedt die Vorgaben und danach, falls vorhanden, die Belegung des Spielers.
     pub fn import_init(name: []const u8, allocator: std.mem.Allocator) !BindList {
-        std.debug.print("Importing :{s}\n", .{name});
-        const full_path = try std.mem.concat(
-            allocator,
-            u8,
-            &[_][]const u8{ Path, name, json_suffix },
-        );
-        defer allocator.free(full_path);
+        var list = try import_defaults(name, allocator);
+        errdefer list.deinit();
+        var buf: [4096]u8 = undefined;
+        if (platform.load(name, &buf)) |saved| list.merge_json(saved) catch |err|
+            std.log.err("gespeicherte Tasten sind kaputt: {}", .{err});
+        return list;
+    }
 
-        const json_data = try std.fs.cwd().readFileAlloc(allocator, full_path, MaxBytesRead);
-        defer allocator.free(json_data);
+    pub fn import_defaults(name: []const u8, allocator: std.mem.Allocator) !BindList {
+        const full_path = try std.mem.concatWithSentinel(allocator, u8, &.{ Path, name, json_suffix }, 0);
+        defer allocator.free(full_path);
+        if (!rl.fileExists(full_path)) return error.FileNotFound;
+        const json_data = rl.loadFileText(full_path);
+        defer rl.unloadFileText(json_data);
 
         var list = BindList.init(allocator);
         errdefer list.deinit();
 
+        try list.merge_json(json_data);
+        return list;
+    }
+
+    fn merge_json(list: *BindList, json_data: []const u8) !void {
+        const allocator = list.allocator;
         const parsed = try std.json.parseFromSlice(
             std.json.Value,
             allocator,
@@ -80,6 +78,7 @@ pub const BindList = struct {
         );
         defer parsed.deinit();
 
+        if (parsed.value != .object) return error.UnexpectedToken;
         const root: std.StringArrayHashMap(json.Value) = parsed.value.object;
         var it = root.iterator();
         while (it.next()) |kv| {
@@ -96,8 +95,6 @@ pub const BindList = struct {
 
             try list.set_bind(keyname, bind);
         }
-
-        return list;
     }
 
     pub fn check(self: BindList, key: KeyName, detection: DetectionType) bool {
@@ -105,6 +102,37 @@ pub const BindList = struct {
         return bind.check(detection);
     }
 };
+
+/// Name einer Taste, wie er im Menue steht.
+pub fn keyLabel(bind: ?Bind, buf: []u8) [:0]const u8 {
+    const b = bind orelse return "–";
+    switch (b) {
+        .mousebind => |m| return std.fmt.bufPrintZ(buf, "Maus {s}", .{@tagName(m.key)}) catch "?",
+        .keybind => |k| {
+            const name: [:0]const u8 = switch (k.key) {
+                .up => "Pfeil hoch",
+                .down => "Pfeil runter",
+                .left => "Pfeil links",
+                .right => "Pfeil rechts",
+                .space => "Leertaste",
+                .enter => "Enter",
+                .escape => "Esc",
+                .backspace => "Rücktaste",
+                .left_shift, .right_shift => "Umschalt",
+                .left_control, .right_control => "Strg",
+                else => return upper(std.enums.tagName(rl.KeyboardKey, k.key) orelse "?", buf),
+            };
+            return name;
+        },
+    }
+}
+
+fn upper(name: []const u8, buf: []u8) [:0]const u8 {
+    if (name.len + 1 > buf.len) return "?";
+    for (name, 0..) |c, i| buf[i] = std.ascii.toUpper(c);
+    buf[name.len] = 0;
+    return buf[0..name.len :0];
+}
 
 pub const KeyName = enum {
     roll_north,
@@ -127,6 +155,8 @@ pub const KeyName = enum {
     topdown_view,
     mod_fpv,
     clear_lvl,
+    restart,
+    free_look,
 };
 
 pub const Bind = union(enum) {

@@ -1,58 +1,78 @@
 const rl = @import("raylib");
 const std = @import("std");
-const pitch_deg: f32 = 50.0;
-const yaw_deg: f32 = 60.0;
 
+/// Folgt dem Spieler weich. Im freien Modus laesst sich das Level in Ruhe anschauen.
 pub const Camera = struct {
-    pub const Default_Distance: f32 = 12.0;
-    pub const Default_Pitch = std.math.degreesToRadians(pitch_deg);
-    pub const Default_Yaw = std.math.degreesToRadians(yaw_deg);
-    pub const Default_Roll = std.math.degreesToRadians(0);
-    camera: rl.Camera,
-    distance: f32 = 0,
-    pitch_rad: f32 = 0,
-    yaw_rad: f32 = 0,
-    roll_rad: f32 = 0,
+    pub const Default_Pitch = std.math.degreesToRadians(50.0);
+    pub const Default_Yaw = std.math.degreesToRadians(60.0);
+    pub const Top_Pitch = std.math.degreesToRadians(88.0);
+    pub const Fovy: f32 = 35;
 
-    // Position der Kamera anhand der Position des Spielers berechnen
-    follow_fn: ?*const fn (*Camera, rl.Vector3) rl.Vector3,
+    camera: rl.Camera3D = .{
+        .position = .{ .x = 0, .y = 0, .z = 0 },
+        .target = .{ .x = 0, .y = 0, .z = 0 },
+        .up = .{ .x = 0, .y = 1, .z = 0 },
+        .fovy = Fovy,
+        .projection = .perspective,
+    },
+    target: rl.Vector3 = .{ .x = 0, .y = 0, .z = 0 },
+    distance: f32 = 15,
+    pitch: f32 = Default_Pitch,
+    yaw: f32 = Default_Yaw,
+    shake: f32 = 0,
+    time: f32 = 0,
 
-    pub fn update(self: *Camera, target_pos: rl.Vector3) void {
-        self.camera.target = .{ .x = target_pos.x, .y = 1, .z = target_pos.z };
-        if (self.follow_fn != null) {
-            self.camera.position = self.follow_fn.?(self, target_pos);
-        }
+    pub const Goal = struct {
+        target: rl.Vector3,
+        distance: f32,
+        pitch: f32 = Default_Pitch,
+        yaw: f32 = Default_Yaw,
+    };
+
+    pub fn follow(self: *Camera, goal: Goal, dt: f32) void {
+        const k = 1 - @exp(-6.5 * dt);
+        self.target = .{
+            .x = self.target.x + (goal.target.x - self.target.x) * k,
+            .y = self.target.y + (goal.target.y - self.target.y) * k,
+            .z = self.target.z + (goal.target.z - self.target.z) * k,
+        };
+        self.distance += (goal.distance - self.distance) * k;
+        self.pitch += (goal.pitch - self.pitch) * k;
+        self.yaw += (goal.yaw - self.yaw) * k;
+        self.time += dt;
+        self.shake *= @exp(-9 * dt);
+        self.apply();
     }
 
-    pub fn init(distance: f32, fovy: f32, pos: rl.Vector3) Camera {
-        return Camera{ .camera = rl.Camera3D{
-            .position = pos,
-            .target = .{ .x = 0, .y = 0, .z = 0 },
-            .up = .{ .x = 0.0, .y = 1.0, .z = 0.0 },
-            .fovy = fovy,
-            .projection = .perspective,
-        }, .distance = distance, .pitch_rad = Default_Pitch, .yaw_rad = Default_Yaw, .roll_rad = Default_Roll, .follow_fn = null };
+    pub fn snap(self: *Camera, goal: Goal) void {
+        self.target = goal.target;
+        self.distance = goal.distance;
+        self.pitch = goal.pitch;
+        self.yaw = goal.yaw;
+        self.shake = 0;
+        self.apply();
     }
-    pub fn simple_follow(self: *Camera, target_pos: rl.Vector3) rl.Vector3 {
-        return .{
-            .x = target_pos.x + (self.distance * @cos(self.pitch_rad) * @sin(self.yaw_rad)),
-            .y = self.distance * @sin(self.pitch_rad),
-            .z = target_pos.z + (self.distance * @cos(self.pitch_rad) * @cos(self.yaw_rad)),
+
+    fn apply(self: *Camera) void {
+        const flat = self.distance * @cos(self.pitch);
+        var t = self.target;
+        t.y += self.shake * @sin(self.time * 70);
+        t.x += self.shake * @sin(self.time * 53);
+        self.camera.target = t;
+        self.camera.position = .{
+            .x = t.x + flat * @sin(self.yaw),
+            .y = t.y + self.distance * @sin(self.pitch),
+            .z = t.z + flat * @cos(self.yaw),
         };
     }
-    pub fn top_down(self: *Camera, target_pos: rl.Vector3) rl.Vector3 {
-        _ = self;
-        return .{
-            .x = target_pos.x + 0.1,
-            .y = 30,
-            .z = target_pos.z + 0.1,
-        };
+
+    /// Abstand, bei dem `span` Felder ins Bild passen, egal ob Hoch- oder Querformat.
+    pub fn fit(span_w: f32, span_h: f32, aspect: f32) f32 {
+        const t = @tan(std.math.degreesToRadians(Fovy) / 2);
+        return @max(span_h / (2 * t), span_w / (2 * t * aspect));
     }
 
-    pub fn begin(self: *Camera) void {
-        self.camera.begin();
-    }
-    pub fn end(self: *Camera) void {
-        self.camera.end();
+    pub fn direction(self: *const Camera) rl.Vector3 {
+        return self.camera.target.subtract(self.camera.position).normalize();
     }
 };

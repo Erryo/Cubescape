@@ -1,0 +1,25 @@
+Über Lücken
+7;7
+1*1*2
+[hint]
+Der Stein fällt erst, wenn unter ihm gar kein Boden mehr ist. Liegend kommst du über Löcher.
+[route]
+8;11
+[spawnpoint]
+0;0
+[endpoint]
+6;6
+[blocks]
+0;0;simple;
+1;0;simple;
+3;0;simple;
+4;0;simple;
+6;0;simple;
+6;1;simple;
+4;2;simple;
+5;2;simple;
+4;3;simple;
+5;3;simple;
+6;3;simple;
+6;4;simple;
+6;6;simple;

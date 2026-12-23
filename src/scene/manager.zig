@@ -3,7 +3,6 @@ const SceneContext = @import("context.zig").SceneContext;
 const SceneId = @import("id.zig").SceneId;
 const Scene = @import("scene.zig").Scene;
 const Window = @import("../core/window.zig").Window;
-const rl = @import("raylib");
 
 pub const SceneManagerError = error{
     OutOfMemory,
@@ -15,6 +14,9 @@ pub const SceneManager = struct {
     window: *Window,
     allocator: std.mem.Allocator,
     active_scene_index: usize,
+    /// Gewechselt wird erst nach dem Update. Wuerde man sofort aufraeumen, liefe onUpdate
+    /// der alten Szene mit freigegebenem Speicher weiter (siehe Fixed_Bugs.md).
+    pending: ?SceneId = null,
 
     pub fn init(allocator: std.mem.Allocator, window: *Window) SceneManagerError!*SceneManager {
         const manager = allocator.create(SceneManager) catch |err| {
@@ -58,7 +60,7 @@ pub const SceneManager = struct {
 
     fn switchSceneFromContext(ptr: *anyopaque, scene_id: SceneId) !void {
         const self: *SceneManager = @ptrCast(@alignCast(ptr));
-        try self.switchTo(scene_id);
+        self.pending = scene_id;
     }
 
     pub fn addScene(self: *SceneManager, comptime scene: type, scene_id: SceneId, is_active: bool) SceneManagerError!void {
@@ -77,10 +79,14 @@ pub const SceneManager = struct {
         }
     }
 
-    pub fn updateScene(self: *SceneManager, delta_time: f32, render_texture: rl.RenderTexture) !void {
+    pub fn updateScene(self: *SceneManager, delta_time: f32) !void {
         var context = self.makeContext();
         const active_scene = self.getActiveScene();
-        try active_scene.onUpdate(&context, delta_time, render_texture);
+        try active_scene.onUpdate(&context, delta_time);
+        if (self.pending) |next| {
+            self.pending = null;
+            try self.switchTo(next);
+        }
     }
 
     pub fn initScene(self: *SceneManager) !void {
@@ -102,10 +108,6 @@ pub const SceneManager = struct {
 
         const current_index = self.active_scene_index;
         const next_index = self.findSceneIndex(scene_id) orelse return SceneManagerError.SceneNotFound;
-
-        if (current_index == next_index) {
-            return;
-        }
 
         var context = self.makeContext();
         self.scenes.items[current_index].onCleanup(&context) catch |err| {

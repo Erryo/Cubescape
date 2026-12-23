@@ -1,6 +1,7 @@
 const std = @import("std");
 
 const rl = @import("raylib");
+const platform = @import("platform.zig");
 
 pub const WindowParams = struct {
     width: ?u32 = null,
@@ -27,10 +28,10 @@ pub const Window = struct {
         const width = params.width orelse getDefaultWidth();
         const height = params.height orelse getDefaultHeight();
 
+        rl.setTraceLogLevel(.warning);
         rl.setConfigFlags(.{
             .vsync_hint = true,
-            .window_resizable = true,
-            // More Optins here
+            .window_resizable = !platform.is_web,
         });
 
         rl.initWindow(@intCast(width), @intCast(height), params.title);
@@ -39,7 +40,10 @@ pub const Window = struct {
             return error.InitFailed;
         }
 
-        rl.setTargetFPS(60);
+        // Im Browser gibt der Bildschirm den Takt vor
+        if (!platform.is_web) rl.setTargetFPS(60);
+        // Esc soll pausieren und nicht das Spiel beenden
+        rl.setExitKey(.null);
 
         const self = try allocator.create(Window);
         self.* = Window{

@@ -33,5 +33,15 @@
     "keybind": {
       "key": "enter"
     }
+  },
+  "restart": {
+    "keybind": {
+      "key": "r"
+    }
+  },
+  "free_look": {
+    "keybind": {
+      "key": "c"
+    }
   }
 }

@@ -1,0 +1,25 @@
+Erster Schritt
+4;4
+1*1*2
+[hint]
+Kippe den Stein über seine Kanten. Bring ihn aufrecht auf das grüne Feld.
+[route]
+4;6
+[spawnpoint]
+0;0
+[endpoint]
+3;3
+[blocks]
+0;0;simple;
+1;0;simple;
+2;0;simple;
+3;0;simple;
+0;1;simple;
+1;1;simple;
+2;1;simple;
+3;1;simple;
+1;2;simple;
+2;2;simple;
+3;2;simple;
+2;3;simple;
+3;3;simple;

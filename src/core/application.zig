@@ -3,110 +3,88 @@ const std = @import("std");
 const SceneId = @import("../scene/id.zig").SceneId;
 const SceneManager = @import("../scene/manager.zig").SceneManager;
 const GlobalState = @import("../global_state.zig");
+const Keybinds = @import("../scene/keybinds.zig");
 
 const Time = @import("time.zig").Time;
 const win = @import("window.zig");
+const platform = @import("platform.zig");
+const catalog = @import("catalog.zig");
+const Renderer = @import("renderer.zig").Renderer;
+const Audio = @import("audio.zig").Audio;
+const Progress = @import("progress.zig").Progress;
+const Ui = @import("../ui/ui.zig").Ui;
 const rl = @import("raylib");
 
 const WindowParams = win.WindowParams;
 const Window = win.Window;
-const virtual_width: i32 = GlobalState.DrawWidth;
-const virtual_height: i32 = GlobalState.DrawHeight;
-
-pub const ApplicationError = error{
-    WindowError,
-};
 
 pub const Application = struct {
     scene_manager: *SceneManager,
     window: *Window,
     allocator: std.mem.Allocator,
     time: Time,
-    render_texture: rl.RenderTexture,
+    frames: u32 = 0,
 
     pub fn init(allocator: std.mem.Allocator, params: WindowParams) !*Application {
-        const window = Window.init(allocator, params) catch |err| {
-            std.log.err("Failed to initialize window: {}", .{err});
-            return ApplicationError.WindowError;
-        };
+        const window = try Window.init(allocator, params);
+        errdefer window.deinit();
 
+        try catalog.loadAll();
+        GlobalState.renderer = try .init();
+        errdefer GlobalState.renderer.deinit();
+        GlobalState.ui = try .init();
+        errdefer GlobalState.ui.deinit();
+        GlobalState.audio = .init();
+        errdefer GlobalState.audio.deinit();
+        GlobalState.progress = .load();
+        GlobalState.audio.enabled = GlobalState.progress.sound;
+        GlobalState.game_binds = try .import_init("game_binds", allocator);
+        errdefer GlobalState.game_binds.deinit();
+
+        const manager = try SceneManager.init(allocator, window);
+        errdefer manager.deinit();
         const app = try allocator.create(Application);
-        app.* = Application{
-            .scene_manager = try .init(allocator, window),
-            .allocator = allocator,
-            .window = window,
-            .time = .init(),
-            .render_texture = try rl.loadRenderTexture(virtual_width, virtual_height),
-        };
-
+        app.* = .{ .scene_manager = manager, .allocator = allocator, .window = window, .time = .init() };
         return app;
     }
 
-    pub fn run(app: *Application) void {
-        app.scene_manager.initScene() catch |err| {
-            std.log.err("Error initializing scene: {}", .{err});
-            return;
-        };
+    /// Ein Bild. Der Browser ruft das selbst auf, auf dem Desktop macht es run().
+    pub fn frame(app: *Application) void {
+        platform.syncWindow();
+        app.window.syncSize();
+        app.time.update(@floatCast(app.window.getTime()));
+        // Nach einer Pause (Tab im Hintergrund) nicht alles auf einmal nachholen
+        const dt = @min(app.time.delta_time, 0.05);
 
-        while (!app.window.shouldClose()) {
-            app.window.syncSize();
-            const current_time = app.window.getTime();
-            app.time.update(@floatCast(current_time));
+        GlobalState.ui.begin(dt);
+        rl.beginDrawing();
+        defer rl.endDrawing();
+        app.scene_manager.updateScene(dt) catch |err| std.log.err("Error updating Scene: {}", .{err});
 
-            app.scene_manager.updateScene(app.time.delta_time, app.render_texture) catch |err| {
-                std.log.err("Error updating Scene: {}", .{err});
-                continue;
-            };
-            app.presentVirtualFrame();
-        }
+        app.frames +|= 1;
+        if (app.frames == 2) platform.ready();
     }
 
-    pub fn deinit(self: *Application) !void {
+    pub fn start(app: *Application) !void {
+        try app.scene_manager.initScene();
+    }
+
+    pub fn run(app: *Application) !void {
+        try app.start();
+        while (!app.window.shouldClose() and !GlobalState.quit) app.frame();
+    }
+
+    pub fn deinit(self: *Application) void {
         self.scene_manager.deinit();
-        rl.unloadRenderTexture(self.render_texture);
+        GlobalState.game_binds.deinit();
+        GlobalState.audio.deinit();
+        GlobalState.ui.deinit();
+        GlobalState.renderer.deinit();
         self.window.deinit();
         self.allocator.destroy(self);
     }
 
-    pub fn pushScene(self: *Application, comptime scene: type, scene_id: SceneId, is_active: bool) void {
-        self.scene_manager.addScene(scene, scene_id, is_active) catch |err| {
-            std.log.err("Failed to push Scene: {}", .{err});
-            return;
-        };
-    }
-
-    fn presentVirtualFrame(self: *Application) void {
-        const window_width: f32 = @floatFromInt(self.window.getWidth());
-        const window_height: f32 = @floatFromInt(self.window.getHeight());
-        const virtual_width_f: f32 = @floatFromInt(virtual_width);
-        const virtual_height_f: f32 = @floatFromInt(virtual_height);
-        const scale = @min(window_width / virtual_width_f, window_height / virtual_height_f);
-        const scaled_width = virtual_width_f * scale;
-        const scaled_height = virtual_height_f * scale;
-        const offset_x = (window_width - scaled_width) / 2.0;
-        const offset_y = (window_height - scaled_height) / 2.0;
-
-        rl.beginDrawing();
-        defer rl.endDrawing();
-        rl.clearBackground(.black);
-
-        rl.drawTexturePro(
-            self.render_texture.texture,
-            .{
-                .x = 0,
-                .y = 0,
-                .width = @floatFromInt(self.render_texture.texture.width),
-                .height = -@as(f32, @floatFromInt(self.render_texture.texture.height)),
-            },
-            .{
-                .x = offset_x,
-                .y = offset_y,
-                .width = scaled_width,
-                .height = scaled_height,
-            },
-            .{ .x = 0, .y = 0 },
-            0,
-            .white,
-        );
+    pub fn pushScene(self: *Application, comptime scene: type, scene_id: SceneId, is_active: bool) !void {
+        try self.scene_manager.addScene(scene, scene_id, is_active);
     }
 };
