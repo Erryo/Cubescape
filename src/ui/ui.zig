@@ -31,6 +31,9 @@ pub const Ui = struct {
     buttons: usize = 0,
     last_buttons: usize = 0,
     clicked: bool = false,
+    /// Ueberblendung zwischen Szenen: 1 = Bild ganz verdeckt
+    cover: f32 = 1,
+    closing: bool = false,
 
     pub fn init() !Ui {
         var chars: [95 + 96 + 2]i32 = undefined;
@@ -60,9 +63,45 @@ pub const Ui = struct {
             self.press_pos = self.pos;
             self.focus_visible = false;
         }
+        if (self.closing or self.cover > 0.6) {
+            self.pointer.pressed = false;
+            self.pointer.released = false;
+        }
+        // Nach dem Laden einer Landschaft darf die Blende nicht springen
+        const t = @min(dt, 0.034);
+        self.cover = std.math.clamp(self.cover + if (self.closing) t * 5 else -t * 3, 0, 1);
+        self.closing = false;
         self.last_buttons = self.buttons;
         self.buttons = 0;
         self.clicked = false;
+    }
+
+    /// In jedem Bild aufrufen, solange umgeblendet werden soll. true, sobald alles verdeckt ist.
+    pub fn close(self: *Ui) bool {
+        if (self.cover >= 1) return true;
+        self.closing = true;
+        return false;
+    }
+
+    /// Kloetzchen wachsen von unten nach oben ueber das Bild.
+    pub fn drawCover(self: *Ui) void {
+        if (self.cover <= 0) return;
+        self.beginDraw();
+        defer self.endDraw();
+        const size: f32 = 120;
+        const color = theme.mix(self.colors.outline, .black, 0.25);
+        const cols: usize = @intFromFloat(@ceil(self.w / size));
+        const rows: usize = @intFromFloat(@ceil(self.h / size));
+        for (0..rows) |j| for (0..cols) |i| {
+            const fx = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(cols));
+            const fy = 1 - @as(f32, @floatFromInt(j)) / @as(f32, @floatFromInt(rows));
+            const t = std.math.clamp(self.cover * 2 - (fx + fy) * 0.5, 0, 1);
+            const s = (size + 2) * @min(1, t * 1.05);
+            if (s < 1) continue;
+            const x = (@as(f32, @floatFromInt(i)) + 0.5) * size;
+            const y = (@as(f32, @floatFromInt(j)) + 0.5) * size;
+            rl.drawRectangleRec(.{ .x = x - s / 2, .y = y - s / 2, .width = s, .height = s }, color);
+        };
     }
 
     pub fn portrait(self: *const Ui) bool {
@@ -144,6 +183,24 @@ pub const Ui = struct {
             top += size * 1.3;
         }
         return top - y;
+    }
+
+    /// Text mit dunklem Schatten, der auf jeder Landschaft lesbar ist
+    pub fn shout(self: *Ui, str: [:0]const u8, x: f32, y: f32, size: f32, al: Align) void {
+        const shadow = theme.alpha(theme.mix(self.colors.outline, .black, 0.3), 0.85);
+        const o = @max(3, size * 0.045);
+        for ([_][2]f32{ .{ -o, 0 }, .{ o, 0 }, .{ 0, -o }, .{ 0, o }, .{ o, o * 2 }, .{ -o, o * 2 }, .{ 0, o * 2.4 } }) |d| self.text(str, x + d[0], y + d[1], size, shadow, al);
+        self.text(str, x, y, size, .white, al);
+    }
+
+    /// Kleines Schild mit Symbol und Zahl, rechtsbuendig
+    pub fn chip(self: *Ui, ic: Icon, color: rl.Color, have: u32, of: u32, right: f32, y: f32) void {
+        var buf: [32]u8 = undefined;
+        const str = std.fmt.bufPrintZ(&buf, "{d} / {d}", .{ have, of }) catch return;
+        const w = self.textWidth(str, 44) + 100;
+        self.block(.{ .x = right - w, .y = y, .width = w, .height = 80 }, 10, theme.alpha(self.colors.panel, 0.9));
+        self.icon(ic, right - w + 16, y + 14, 52, color);
+        self.text(str, right - 20, y + 18, 44, self.colors.ink, .right);
     }
 
     pub fn icon(self: *Ui, ic: Icon, x: f32, y: f32, size: f32, color: rl.Color) void {

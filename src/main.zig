@@ -2,24 +2,50 @@
 const std = @import("std");
 const Application = @import("core/application.zig").Application;
 const platform = @import("core/platform.zig");
+const catalog = @import("core/catalog.zig");
+const GlobalState = @import("global_state.zig");
 
 const SceneId = @import("scene/id.zig").SceneId;
 const MenuScene = @import("scene/menu_scene.zig").MenuScene;
 const LevelScene = @import("scene/level_scene.zig").LevelScene;
 const GameScene = @import("scene/game_scene.zig").GameScene;
 const EditorScene = @import("scene/level_editor.zig").EditorScene;
+const StoneScene = @import("scene/stone_scene.zig").StoneScene;
 const ControlsScene = @import("scene/controls_scene.zig").ControlsScene;
 
 fn create(gpa: std.mem.Allocator) !*Application {
     // 0 heisst auf Android: so gross wie der Bildschirm
-    const width: u32, const height: u32 = if (platform.is_android) .{ 0, 0 } else .{ 1920, 1080 };
+    var width: u32, var height: u32 = if (platform.is_android) .{ 0, 0 } else .{ 1920, 1080 };
+    var first: SceneId = .menu;
+    if (platform.is_desktop) {
+        // Zum Ausprobieren: zig build run -- 3-2 startet Level 3-2, "3" die Karte von Welt 3,
+        // editor, stones usw. eine andere Szene, und 540x1170 setzt die Fenstergroesse
+        const args = try std.process.argsAlloc(gpa);
+        defer std.process.argsFree(gpa, args);
+        for (args[1..]) |arg| {
+            if (std.mem.indexOfScalar(u8, arg, 'x')) |i| {
+                width = try std.fmt.parseInt(u32, arg[0..i], 10);
+                height = try std.fmt.parseInt(u32, arg[i + 1 ..], 10);
+            } else if (std.meta.stringToEnum(SceneId, arg)) |scene| {
+                first = scene;
+            } else if (arg.len == 1 and arg[0] >= '1' and arg[0] - '1' < catalog.stages.len) {
+                GlobalState.stage = arg[0] - '1';
+                first = .levels;
+            } else for (0..catalog.Count) |i| if (std.mem.eql(u8, arg, &catalog.id(i))) {
+                GlobalState.stage = i / catalog.PerStage;
+                GlobalState.playing = .{ .catalog = i };
+                first = .game;
+            };
+        }
+    }
     const app = try Application.init(gpa, .{ .title = "Cubescape", .width = width, .height = height });
     errdefer app.deinit();
-    try app.pushScene(MenuScene, SceneId.menu, true);
-    try app.pushScene(LevelScene, SceneId.levels, false);
-    try app.pushScene(GameScene, SceneId.game, false);
-    try app.pushScene(EditorScene, SceneId.editor, false);
-    try app.pushScene(ControlsScene, SceneId.controls, false);
+    try app.pushScene(MenuScene, .menu, first == .menu);
+    try app.pushScene(LevelScene, .levels, first == .levels);
+    try app.pushScene(GameScene, .game, first == .game);
+    try app.pushScene(EditorScene, .editor, first == .editor);
+    try app.pushScene(ControlsScene, .controls, first == .controls);
+    try app.pushScene(StoneScene, .stones, first == .stones);
     return app;
 }
 

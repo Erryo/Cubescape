@@ -1,7 +1,11 @@
 package io.github.erryo.cubescape;
 
 import android.app.NativeActivity;
+import android.content.Context;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.View;
 import android.view.WindowManager;
 
@@ -19,6 +23,15 @@ public class MainActivity extends NativeActivity {
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused) hideSystemBars();
+    }
+
+    /** Wird aus android.c aufgerufen. */
+    @SuppressWarnings("deprecation")
+    public void buzz(int ms) {
+        Vibrator vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+        if (vibrator == null) return;
+        if (Build.VERSION.SDK_INT >= 26) vibrator.vibrate(VibrationEffect.createOneShot(ms, ms < 20 ? 70 : 140));
+        else vibrator.vibrate(ms);
     }
 
     @SuppressWarnings("deprecation") // Der Ersatz braucht Android 11

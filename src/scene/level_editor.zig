@@ -39,6 +39,10 @@ const Tools = [_]struct { tool: Tool, icon: ?Icon, color: rl.Color, name: [:0]co
     .{ .tool = .{ .block = .{ .effect = .portal } }, .icon = .portal, .color = theme.portal, .name = "Portal" },
     .{ .tool = .{ .block = .{ .effect = .armor } }, .icon = .armor, .color = theme.armor, .name = "Rüstung" },
     .{ .tool = .{ .block = .{ .effect = .armor_once } }, .icon = .armor_once, .color = theme.armor_once, .name = "Einmal-Rüstung" },
+    .{ .tool = .{ .block = .ice }, .icon = .ice, .color = theme.ice, .name = "Eis" },
+    .{ .tool = .{ .block = .button }, .icon = .button, .color = theme.switched, .name = "Schalter" },
+    .{ .tool = .{ .block = .bridge_on }, .icon = .bridge, .color = theme.bridge, .name = "Brücke, am Anfang da" },
+    .{ .tool = .{ .block = .bridge_off }, .icon = .bridge, .color = theme.mix(theme.bridge, .black, 0.45), .name = "Brücke, am Anfang weg" },
     .{ .tool = .{ .mover = .platform }, .icon = .platform, .color = theme.mover, .name = "Plattform (ziehen)" },
     .{ .tool = .{ .mover = .barrier }, .icon = .barrier, .color = theme.mover, .name = "Schranke (ziehen)" },
 };
@@ -301,7 +305,7 @@ pub const EditorScene = struct {
         if (ui.button(.{ .x = row_x + 2 * s + 160 + g, .y = row_y, .width = 330, .height = s }, shape, .{ .size = 42 })) self.nextShape();
 
         // Werkzeuge
-        const cols: usize = if (portrait) 8 else Tools.len;
+        const cols: usize = if (portrait) 10 else Tools.len;
         const tw = @min(104, (ui.w - 2 * m + 14) / @as(f32, @floatFromInt(cols)) - 14);
         const rows = (Tools.len + cols - 1) / cols;
         const bar_h = @as(f32, @floatFromInt(rows)) * (tw + 26);

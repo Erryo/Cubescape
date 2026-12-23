@@ -12,6 +12,9 @@ const player_mod = @import("../core/player.zig");
 const Icon = @import("../core/icons.zig").Icon;
 const Camera = @import("../core/camera.zig").Camera;
 const World = @import("../core/world.zig").World;
+const skins = @import("../core/skins.zig");
+const Skin = skins.Skin;
+const Solver = @import("../core/solver.zig").Solver;
 const Ui = @import("../ui/ui.zig").Ui;
 
 const Mode = enum { playing, paused, done };
@@ -34,13 +37,24 @@ pub const GameScene = struct {
     crowns: u8,
     crown_sounds: u8,
     record: bool,
+    /// Tipp benutzt: hoechstens zwei Kronen
+    helped: bool,
+    notice: [:0]const u8,
+    notice_time: f32,
+    /// Stein, den es durch diesen Sieg neu gibt
+    new_skin: ?*const Skin,
+    allocator: std.mem.Allocator,
 
     pub fn onStartup(self: *GameScene, context: *SceneContext) anyerror!void {
-        _ = context;
+        self.allocator = context.allocator;
+        GlobalState.returning = true;
         self.camera = .{};
         self.load();
+        // Anflug: von weiter weg und flacher, dann schwenkt die Kamera ein
         var goal = self.cameraGoal();
-        goal.distance *= 1.5;
+        goal.distance *= 1.9;
+        goal.pitch *= 0.62;
+        goal.yaw -= 0.35;
         self.camera.snap(goal);
     }
 
@@ -51,11 +65,16 @@ pub const GameScene = struct {
         };
         const colors = switch (GlobalState.playing) {
             .catalog => |i| catalog.stages[i / catalog.PerStage].theme,
-            .custom => &theme.paper,
+            .custom => &theme.meadow,
         };
         GlobalState.ui.colors = colors;
         GlobalState.ui.resetFocus();
+        GlobalState.audio.setMusic(colors.look);
         self.world = .init(level.*, colors, &GlobalState.audio);
+        self.world.skin = GlobalState.skin();
+        self.helped = false;
+        self.notice_time = 0;
+        self.new_skin = null;
         self.mode = .playing;
         self.free = false;
         self.pan = .{ .x = 0, .y = 0, .z = 0 };
@@ -83,6 +102,9 @@ pub const GameScene = struct {
         if (self.mode != .paused) {
             self.world.update(delta_time);
             if (self.mode == .playing) self.play(delta_time);
+            self.notice_time -= delta_time;
+            // Im allerersten Level zeigen Pfeile, was zu tun ist
+            if (self.mode == .playing and self.isFirst() and self.world.hint == null and self.world.idle()) self.world.hint = self.solveNext();
         }
         self.world.player.see_through = keys.check(.hide_player, .isDown) and self.mode == .playing;
         self.camera.shake = @max(self.camera.shake, self.world.shake);
@@ -106,6 +128,37 @@ pub const GameScene = struct {
                 }
             },
         }
+    }
+
+    fn isFirst(self: *const GameScene) bool {
+        _ = self;
+        return GlobalState.playing == .catalog and GlobalState.playing.catalog == 0;
+    }
+
+    /// Der naechste Zug auf dem kuerzesten Weg von hier zum Ziel
+    fn solveNext(self: *GameScene) ?Direction {
+        var solver: Solver = .{ .gpa = self.allocator };
+        defer solver.deinit();
+        const s = (solver.solveFrom(&self.world.level, &self.world.state, 150_000) catch null) orelse return null;
+        defer self.allocator.free(s.moves);
+        if (s.moves.len == 0) return null;
+        const d = s.moves[0];
+        return if (self.world.state.confused > 0) d.inv() else d;
+    }
+
+    fn giveHint(self: *GameScene) void {
+        if (!self.world.idle() or self.world.hint != null) return;
+        GlobalState.audio.play(.click, 1);
+        if (self.solveNext()) |d| {
+            self.world.hint = d;
+            if (!self.helped) self.say("Mit Tipp gibt es höchstens 2 Kronen.");
+            self.helped = true;
+        } else self.say(if (self.world.checkpoint.cell != null) "Von hier geht es nicht weiter. Zurück zur Fahne?" else "Von hier geht es nicht weiter. Starte neu!");
+    }
+
+    fn say(self: *GameScene, text: [:0]const u8) void {
+        self.notice = text;
+        self.notice_time = 2.6;
     }
 
     pub fn onCleanup(self: *GameScene, context: *SceneContext) anyerror!void {
@@ -179,7 +232,9 @@ pub const GameScene = struct {
 
     fn onHud(self: *GameScene, p: rl.Vector2) bool {
         _ = self;
-        return p.y < 180 and p.x > GlobalState.ui.w - 470;
+        const ui = &GlobalState.ui;
+        if (p.y < 190 and p.x > ui.w - 470) return true;
+        return p.y > ui.h - 210 and p.x > ui.w - 220;
     }
 
     fn toggleFree(self: *GameScene) void {
@@ -227,7 +282,7 @@ pub const GameScene = struct {
         const follow = std.math.clamp((wide - 5) * 0.1, 0.25, 0.55);
         const middle: rl.Vector3 = .{ .x = (@as(f32, @floatFromInt(level.width)) - 1) / 2, .y = 0.3, .z = (@as(f32, @floatFromInt(level.length)) - 1) / 2 };
         target = middle.lerp(target, follow);
-        var goal: Camera.Goal = .{ .target = target, .distance = Camera.fit(span * 1.42, span * 1.36, aspect) };
+        var goal: Camera.Goal = .{ .target = target, .distance = Camera.fit(span * 1.5, span * 1.36, aspect) };
         if (self.mode == .done) goal.distance *= 0.85;
         if (self.free) {
             goal.target = target.add(self.pan);
@@ -255,9 +310,19 @@ pub const GameScene = struct {
             self.mode = .done;
             self.free = false;
             GlobalState.ui.resetFocus();
-            self.crowns = self.world.level.crowns(self.world.state.moves);
+            const level = &self.world.level;
+            // Mit Tipp zaehlt das Ergebnis hoechstens so viel wie knapp neben unserer Route
+            const moves = if (self.helped) @max(self.world.state.moves, level.route + 1) else self.world.state.moves;
+            self.crowns = level.crowns(moves);
             switch (GlobalState.playing) {
-                .catalog => |i| self.record = GlobalState.progress.record(i, self.world.state.moves),
+                .catalog => |i| {
+                    const before = GlobalState.progress.total();
+                    self.record = GlobalState.progress.record(i, moves);
+                    const after = GlobalState.progress.total();
+                    for (&skins.all) |*s| if (s.needs > before and s.needs <= after) {
+                        self.new_skin = s;
+                    };
+                },
                 .custom => {},
             }
         }
@@ -265,7 +330,10 @@ pub const GameScene = struct {
         const n = self.shownCrowns();
         if (n > self.crown_sounds) {
             self.crown_sounds = n;
-            GlobalState.audio.play(.crown, 0.9 + 0.13 * @as(f32, @floatFromInt(n)));
+            // Dreiklang nach oben
+            const steps = [_]f32{ 1, 1.25, 1.5, 1.68, 2 };
+            GlobalState.audio.play(.crown, 0.75 * steps[n - 1]);
+            platform.vibrate(15);
         }
     }
 
@@ -282,10 +350,14 @@ pub const GameScene = struct {
         const m: f32 = 48;
         const level = &self.world.level;
         const moves = self.world.state.moves;
-        switch (GlobalState.playing) {
-            .catalog => |i| ui.print("{s}  {s}", .{ catalog.id(i), level.name() }, m, m - 6, 44, theme.alpha(ui.colors.ink, 0.7), .left),
-            .custom => ui.text("Eigenes Level", m, m - 6, 44, theme.alpha(ui.colors.ink, 0.7), .left),
-        }
+        var name_buf: [64]u8 = undefined;
+        const name = switch (GlobalState.playing) {
+            .catalog => |i| std.fmt.bufPrintZ(&name_buf, "{s}  {s}", .{ catalog.id(i), level.name() }) catch "",
+            .custom => "Eigenes Level",
+        };
+        const left_w = @max(400, ui.textWidth(name, 42) + 48);
+        ui.block(.{ .x = m - 24, .y = m - 22, .width = left_w, .height = 180 }, 12, theme.alpha(ui.colors.panel, 0.88));
+        ui.text(name, m, m - 6, 42, theme.alpha(ui.colors.ink, 0.75), .left);
         ui.print("{d}", .{moves}, m, m + 38, 104, ui.colors.ink, .left);
         var buf: [16]u8 = undefined;
         const w = ui.textWidth(std.fmt.bufPrintZ(&buf, "{d}", .{moves}) catch "", 104);
@@ -308,12 +380,23 @@ pub const GameScene = struct {
         }
         if (ui.button(.{ .x = x - 2 * (b + gap), .y = m, .width = b, .height = b }, "", .{ .icon = .eye, .active = self.free })) self.toggleFree();
 
+        // Unten rechts, gut mit dem Daumen zu erreichen
+        const s: f32 = 132;
+        const tip = !self.isFirst() and ui.button(.{ .x = ui.w - m - s, .y = ui.h - m - s - 12, .width = s, .height = s }, "", .{ .icon = .hint, .fill = theme.mix(theme.gold, .black, 0.08), .active = self.world.hint != null });
+        if ((tip or rl.isKeyPressed(.h)) and !self.isFirst()) self.giveHint();
+
         self.drawNet(ui, m, ui.h - m);
+        if (self.notice_time > 0) {
+            const w2 = @min(ui.w - 2 * m, ui.textWidth(self.notice, 40) + 80);
+            const y2 = ui.h - if (ui.portrait()) @as(f32, 500) else 150;
+            ui.block(.{ .x = (ui.w - w2) / 2, .y = y2, .width = w2, .height = 90 }, 10, theme.alpha(ui.colors.panel, 0.94));
+            ui.text(self.notice, ui.w / 2, y2 + 25, @min(40, 40 * (w2 - 60) / @max(1, ui.textWidth(self.notice, 40))), ui.colors.ink, .center);
+        }
         if (self.world.state.confused > 0) self.drawConfusion(ui);
         if (self.free) {
             const y: f32 = if (ui.portrait()) 230 else 60;
             ui.text("Kamera frei: ziehen zum Umschauen", ui.w / 2, y, 42, ui.colors.ink, .center);
-        } else self.drawHint(ui);
+        } else self.drawHint(ui, m + left_w);
     }
 
     /// Aufgeklappter Spielstein: Mitte ist der Boden, rundherum die Seiten, rechts aussen die Oberseite.
@@ -347,28 +430,29 @@ pub const GameScene = struct {
         ui.print("Verdreht! Noch {d}", .{n}, r.x + 110, r.y + 24, 48, .white, .left);
     }
 
-    fn drawHint(self: *GameScene, ui: *Ui) void {
+    fn drawHint(self: *GameScene, ui: *Ui, left: f32) void {
         const hint = self.world.level.hint();
         const moves = self.world.state.moves;
         if (hint.len == 0 or moves > 5 or GlobalState.game_binds.check(.topdown_view, .isDown)) return;
         const portrait = ui.portrait();
-        const w: f32 = if (portrait) ui.w - 96 else @min(900, ui.w - 2 * 500);
+        const w: f32 = if (portrait) ui.w - 48 else @min(860, ui.w - left - 510);
         const size: f32 = 40;
-        const first = GlobalState.playing == .catalog and GlobalState.playing.catalog == 0;
+        const first = self.isFirst();
         const how: []const u8 = if (ui.pointer.touch) "Wische in die Richtung, in die der Stein kippen soll." else "Pfeiltasten oder ziehen mit der Maus.";
         const h1 = ui.paragraph(hint, 0, 0, w - 80, size, .white, .center, false);
         const h2 = if (first) ui.paragraph(how, 0, 0, w - 80, size, .white, .center, false) + 12 else 0;
         const h = h1 + h2 + 48;
         // Oben, damit das Level frei bleibt; bei Verwirrung ist dort schon die Warnung
         if (self.world.state.confused > 0) return;
-        const r: rl.Rectangle = .{ .x = (ui.w - w) / 2, .y = if (portrait) 236 else 40, .width = w, .height = h };
-        ui.panel(r);
-        _ = ui.paragraph(hint, ui.w / 2, r.y + 28, w - 80, size, ui.colors.ink, .center, true);
-        if (first) _ = ui.paragraph(how, ui.w / 2, r.y + 40 + h1, w - 80, size, theme.alpha(ui.colors.ink, 0.65), .center, true);
+        const cx = if (portrait) ui.w / 2 else (left + ui.w - 470) / 2;
+        const r: rl.Rectangle = .{ .x = cx - w / 2, .y = if (portrait) 232 else 26, .width = w, .height = h };
+        ui.block(r, 12, theme.alpha(ui.colors.panel, 0.92));
+        _ = ui.paragraph(hint, cx, r.y + 28, w - 80, size, ui.colors.ink, .center, true);
+        if (first) _ = ui.paragraph(how, cx, r.y + 40 + h1, w - 80, size, theme.alpha(ui.colors.ink, 0.65), .center, true);
     }
 
     fn drawPause(self: *GameScene, ui: *Ui, context: *SceneContext) !void {
-        ui.dim(0.72);
+        ui.dim(0.5);
         const saved = self.world.checkpoint.cell != null;
         const rows: f32 = if (saved) 5 else 4;
         const w: f32 = 700;
@@ -380,7 +464,7 @@ pub const GameScene = struct {
         ui.text("Pause", ui.w / 2, r.y + 44, 84, ui.colors.ink, .center);
         const x = r.x + 60;
         var y = r.y + 170;
-        if (ui.button(.{ .x = x, .y = y, .width = w - 120, .height = bh }, "Weiter", .{ .fill = theme.sides[3] })) self.setPaused(false);
+        if (ui.button(.{ .x = x, .y = y, .width = w - 120, .height = bh }, "Weiter", .{ .fill = theme.sides[3], .size = 54 })) self.setPaused(false);
         y += bh + gap;
         if (saved) {
             if (ui.button(.{ .x = x, .y = y, .width = w - 120, .height = bh }, "Zur letzten Fahne", .{ .icon = .checkpoint })) {
@@ -401,7 +485,7 @@ pub const GameScene = struct {
     fn drawDone(self: *GameScene, ui: *Ui, context: *SceneContext) !void {
         const t = std.math.clamp((self.done_time - 0.9) / 0.35, 0, 1);
         const e = 1 - (1 - t) * (1 - t) * (1 - t);
-        ui.dim(0.6 * t);
+        ui.dim(0.35 * t);
         const w: f32 = 860;
         const h: f32 = 690;
         const r: rl.Rectangle = .{ .x = (ui.w - w) / 2, .y = (ui.h - h) / 2 + (1 - e) * 500, .width = w, .height = h };
@@ -438,9 +522,13 @@ pub const GameScene = struct {
                 ui.print("Unsere Route braucht {d}.", .{level.route}, c, r.y + 420, 42, theme.alpha(ui.colors.ink, 0.7), .center);
             } else if (self.crowns < 3) {
                 ui.print("3 Kronen gibt es bei {d} Zügen.", .{level.route}, c, r.y + 420, 42, theme.alpha(ui.colors.ink, 0.7), .center);
-            } else if (self.record) ui.text("Neuer Rekord", c, r.y + 420, 42, theme.alpha(ui.colors.ink, 0.7), .center);
+            } else if (self.new_skin == null and self.record) ui.text("Neuer Rekord", c, r.y + 420, 42, theme.alpha(ui.colors.ink, 0.7), .center);
         }
 
+        if (self.new_skin) |s| {
+            ui.icon(.stone, r.x + 70, r.y + h - 224, 54, theme.sides[5]);
+            ui.print("Neuer Stein: {s}!", .{s.name}, r.x + 140, r.y + h - 220, 46, ui.colors.ink, .left);
+        }
         const y = r.y + h - 160;
         const custom = GlobalState.playing == .custom;
         const side: f32 = 110;
@@ -450,11 +538,12 @@ pub const GameScene = struct {
             const i = GlobalState.playing.catalog;
             const last_of_stage = (i + 1) % catalog.PerStage == 0;
             if (last_of_stage) {
+                GlobalState.returning = false;
                 if (i + 1 < catalog.Count) GlobalState.stage = (i + 1) / catalog.PerStage;
                 return context.switchTo(.levels);
             }
             GlobalState.playing = .{ .catalog = i + 1 };
-            return self.load();
+            return context.switchTo(.game);
         }
         if (ui.button(.{ .x = r.x + 60, .y = y, .width = side, .height = side }, "", .{ .icon = .back })) try context.switchTo(if (custom) SceneId.editor else SceneId.levels);
         if (ui.button(.{ .x = r.x + 60 + side + 30, .y = y, .width = side, .height = side }, "", .{ .icon = .restart })) self.load();

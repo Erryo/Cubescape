@@ -36,6 +36,8 @@ pub const State = struct {
     /// Weg: schwacher Boden, der schon weggebrochen ist, und eingesammelte Effekte
     used: CellSet = .initEmpty(),
     confused: u8 = 0,
+    /// Ein Schalter hat die Bruecken vertauscht
+    switched: bool = false,
     moves: u32 = 0,
 
     pub fn init(level: *const Level) State {
@@ -85,6 +87,7 @@ pub const Landing = struct {
     picked: Effect = .none,
     armor_broke: bool = false,
     confused: bool = false,
+    switched: bool = false,
     checkpoint: ?Cell = null,
 };
 
@@ -94,7 +97,9 @@ pub const Step = struct {
     moved: bool = false,
     after_roll: State = undefined,
     roll: Landing = .{},
+    /// Felder, die der Stein nach dem Kippen noch weiter kam, durch Dash oder Eis
     dash: u8 = 0,
+    slid: bool = false,
     after_dash: Landing = .{},
 
     pub fn outcome(self: Step) Outcome {
@@ -106,6 +111,8 @@ pub const Step = struct {
 pub fn blockAt(level: *const Level, state: *const State, c: Cell) Block {
     const i = level.index(c) orelse return .empty;
     const b = level.blocks[i];
+    if (b == .bridge_on or b == .bridge_off)
+        return if ((b == .bridge_on) != state.switched) .simple else .empty;
     if (!state.used.isSet(i)) return b;
     return switch (b) {
         .weak => .empty,
@@ -137,6 +144,12 @@ fn hasGround(level: *const Level, state: *const State) bool {
     var it = state.cells();
     while (it.next()) |c| if (isSolid(level, state, c)) return true;
     return false;
+}
+
+fn onIce(level: *const Level, state: *const State) bool {
+    var it = state.cells();
+    while (it.next()) |c| if (blockAt(level, state, c) != .ice) return false;
+    return true;
 }
 
 fn leave(level: *const Level, state: *State, old: *const State) void {
@@ -186,6 +199,7 @@ fn land(level: *const Level, state: *State) Landing {
             res.confused = true;
         },
         .checkpoint => res.checkpoint = c,
+        .button => res.switched = true,
         .effect => |e| {
             state.sides[Ground] = e;
             state.used.set(level.index(c).?);
@@ -193,6 +207,8 @@ fn land(level: *const Level, state: *State) Landing {
         },
         else => {},
     };
+    // Ein Stein auf zwei Schaltern schaltet trotzdem nur einmal
+    if (res.switched) state.switched = !state.switched;
     return res;
 }
 
@@ -209,11 +225,16 @@ pub fn step(level: *const Level, state: *State, dir: Direction) Step {
     res.roll = land(level, &next);
     res.after_roll = next;
     // Ein gerade erst aufgeklebter Dash wirkt noch nicht
-    if (res.roll.outcome == .ok and next.sides[Ground] == .dash and res.roll.picked == .none) {
+    if (res.roll.outcome == .ok) {
         const d = dir.delta();
         const before = next;
-        var target = next;
-        for (0..DashDistance) |_| {
+        var left: u8 = if (next.sides[Ground] == .dash and res.roll.picked == .none) DashDistance else 0;
+        while (true) {
+            if (left == 0) {
+                if (!onIce(level, &next)) break;
+                res.slid = true;
+            } else left -= 1;
+            var target = next;
             target.pos.x += d[0];
             target.pos.y += d[1];
             if (hitsWall(level, &target)) break;
@@ -250,6 +271,10 @@ fn sketch(rows: []const []const u8, size: lvl.Size) Level {
             '~' => .weak,
             '?' => .confusion,
             'C' => .checkpoint,
+            'I' => .ice,
+            'B' => .button,
+            '1' => .bridge_on,
+            '0' => .bridge_off,
             'D' => .{ .effect = .dash },
             'P' => .{ .effect = .portal },
             'A' => .{ .effect = .armor },
@@ -398,4 +423,43 @@ test "Plattform traegt und Barriere blockiert je nach Zug" {
     try blocked.addMover(.{ .kind = .barrier, .start = .{ .x = 2, .y = 0 }, .dir = .north, .len = 1 });
     s = State.init(&blocked);
     try testing.expect(!step(&blocked, &s, .south).moved);
+}
+
+test "Eis: rutscht bis zum naechsten Boden und haelt an Waenden" {
+    const level = sketch(&.{"S..III#G"}, .{ .h = 3 });
+    var s = State.init(&level);
+    s.pos.x = 0;
+    var r = step(&level, &s, .south);
+    // Liegt auf 1..3, nur das letzte Feld ist Eis
+    try testing.expectEqual(@as(u8, 0), r.dash);
+    r = step(&level, &s, .south);
+    // Steht auf 4 und rutscht bis 6
+    try testing.expectEqual(@as(u8, 2), r.dash);
+    try testing.expect(r.slid);
+    try testing.expectEqual(@as(i16, 6), s.pos.x);
+
+    const wall = sketch(&.{"S#IIW..G"}, .{ .h = 1 });
+    s = State.init(&wall);
+    _ = step(&wall, &s, .south);
+    _ = step(&wall, &s, .south);
+    try testing.expectEqual(@as(i16, 3), s.pos.x);
+    r = step(&wall, &s, .south);
+    try testing.expect(!r.moved);
+
+    const hole = sketch(&.{"SI.#G"}, .{ .h = 1 });
+    s = State.init(&hole);
+    try testing.expectEqual(Outcome.fell, step(&hole, &s, .south).outcome());
+}
+
+test "Schalter: Bruecken wechseln bei jedem Betreten" {
+    const level = sketch(&.{"SB0#G", ".1..."}, .{ .h = 1 });
+    var s = State.init(&level);
+    try testing.expect(!isSolid(&level, &s, .{ .x = 2, .y = 0 }));
+    const r = step(&level, &s, .south);
+    try testing.expect(r.roll.switched);
+    try testing.expect(isSolid(&level, &s, .{ .x = 2, .y = 0 }));
+    try testing.expect(!isSolid(&level, &s, .{ .x = 1, .y = 1 }));
+    _ = step(&level, &s, .north);
+    _ = step(&level, &s, .south);
+    try testing.expect(!isSolid(&level, &s, .{ .x = 2, .y = 0 }));
 }

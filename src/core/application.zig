@@ -34,10 +34,11 @@ pub const Application = struct {
         errdefer GlobalState.renderer.deinit();
         GlobalState.ui = try .init();
         errdefer GlobalState.ui.deinit();
-        GlobalState.audio = .init();
+        GlobalState.audio = try .init();
         errdefer GlobalState.audio.deinit();
         GlobalState.progress = .load();
         GlobalState.audio.enabled = GlobalState.progress.sound;
+        GlobalState.audio.music.playing = GlobalState.progress.music;
         GlobalState.game_binds = try .import_init("game_binds", allocator);
         errdefer GlobalState.game_binds.deinit();
 
@@ -56,10 +57,13 @@ pub const Application = struct {
         // Nach einer Pause (Tab im Hintergrund) nicht alles auf einmal nachholen
         const dt = @min(app.time.delta_time, 0.05);
 
+        GlobalState.renderer.tune(dt);
         GlobalState.ui.begin(dt);
         rl.beginDrawing();
         defer rl.endDrawing();
         app.scene_manager.updateScene(dt) catch |err| std.log.err("Error updating Scene: {}", .{err});
+        GlobalState.ui.drawCover();
+        GlobalState.audio.update();
 
         app.frames +|= 1;
         if (app.frames == 2) platform.ready();

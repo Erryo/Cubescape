@@ -4,4 +4,5 @@ pub const SceneId = enum {
     game,
     editor,
     controls,
+    stones,
 };

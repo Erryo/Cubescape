@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <color name="background">#FFFFFF</color>
+    <color name="background">#7FC850</color>
     <style name="Game" parent="@android:style/Theme.Material.Light.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@color/background</item>
         <!-- Der Streifen neben der Frontkamera bleibt frei, sonst verdeckt sie Knoepfe -->

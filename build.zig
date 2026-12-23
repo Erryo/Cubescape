@@ -162,7 +162,7 @@ fn buildWeb(b: *std.Build, mod: *std.Build.Module, raylib: *std.Build.Step.Compi
         "-sSINGLE_FILE",         "-sEXPORTED_RUNTIME_METHODS=HEAPF32",
         "-sENVIRONMENT=web",
     });
-    for ([_][]const u8{ "game_binds.json", "fonts/rubik_bold.ttf", "shaders/world.vert", "shaders/world.frag", "shaders/post.frag" }) |f|
+    for ([_][]const u8{ "game_binds.json", "fonts/rubik_bold.ttf", "shaders/world.vert", "shaders/world.frag", "shaders/post.frag", "shaders/blur.frag", "shaders/sky.glsl" }) |f|
         emcc.addArg(b.fmt("--embed-file={s}@assets/{s}", .{ b.pathFromRoot(b.pathJoin(&.{ "assets", f })), f }));
     emcc.addArg(b.fmt("--embed-file={s}@assets/levels", .{b.pathFromRoot("assets/levels")}));
     emcc.addArg("-o");

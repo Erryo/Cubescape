@@ -2,6 +2,7 @@ const std = @import("std");
 const SceneContext = @import("context.zig").SceneContext;
 const SceneId = @import("id.zig").SceneId;
 const Scene = @import("scene.zig").Scene;
+const GlobalState = @import("../global_state.zig");
 const Window = @import("../core/window.zig").Window;
 
 pub const SceneManagerError = error{
@@ -83,10 +84,10 @@ pub const SceneManager = struct {
         var context = self.makeContext();
         const active_scene = self.getActiveScene();
         try active_scene.onUpdate(&context, delta_time);
-        if (self.pending) |next| {
+        if (self.pending) |next| if (GlobalState.ui.close()) {
             self.pending = null;
             try self.switchTo(next);
-        }
+        };
     }
 
     pub fn initScene(self: *SceneManager) !void {

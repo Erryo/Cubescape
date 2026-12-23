@@ -11,6 +11,7 @@ pub const is_desktop = !is_web and !is_android;
 // Implementiert in web/library.js und android/android.c
 extern fn cs_save(key: [*]const u8, key_len: usize, data: [*]const u8, len: usize) void;
 extern fn cs_load(key: [*]const u8, key_len: usize, buf: [*]u8, max: usize) usize;
+extern fn cs_vibrate(ms: c_int) void;
 extern fn cs_pointer(out: *[4]f32) void;
 // Nur im Browser
 extern fn cs_canvas_size(out: *[2]i32) void;
@@ -41,6 +42,11 @@ pub fn load(key: []const u8, buf: []u8) ?[]u8 {
     var path: [64]u8 = undefined;
     const p = std.fmt.bufPrint(&path, SaveDir ++ "{s}", .{key}) catch return null;
     return std.fs.cwd().readFile(p, buf) catch null;
+}
+
+/// Kurzes Brummen am Handy, auf dem Desktop passiert nichts.
+pub fn vibrate(ms: u32) void {
+    if (!is_desktop) cs_vibrate(@intCast(ms));
 }
 
 pub const Pointer = struct {

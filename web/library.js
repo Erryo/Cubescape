@@ -63,5 +63,6 @@ addToLibrary({
     HEAPU8.set(bytes, buf);
     return bytes.length;
   },
+  cs_vibrate(ms) { try { navigator.vibrate?.(ms); } catch {} },
   cs_ready() { document.body.classList.add("ready"); },
 });

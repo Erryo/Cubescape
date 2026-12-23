@@ -16,6 +16,7 @@ const Key = struct {
     sides: [6]u8,
     /// Bit i = i-tes schwaches Feld bzw. i-ter Effekt schon benutzt
     used: u64,
+    switched: bool,
     phase: u16,
 };
 
@@ -41,6 +42,11 @@ pub const Solver = struct {
 
     /// null = nicht loesbar. Der Aufrufer gibt `moves` mit seinem Allocator frei.
     pub fn solve(self: *Solver, level: *const Level, limit: usize) Error!?Solution {
+        return self.solveFrom(level, &State.init(level), limit);
+    }
+
+    /// Wie solve, aber von einem beliebigen Stand aus. Damit gibt das Spiel Tipps.
+    pub fn solveFrom(self: *Solver, level: *const Level, start: *const State, limit: usize) Error!?Solution {
         self.nodes.clearRetainingCapacity();
         self.seen.clearRetainingCapacity();
 
@@ -58,7 +64,7 @@ pub const Solver = struct {
             period = period / std.math.gcd(period, p) * p;
         }
 
-        try self.push(encode(&State.init(level), tiles[0..tile_len], period), 0, .north);
+        try self.push(encode(start, tiles[0..tile_len], period), 0, .north);
         var head: u32 = 0;
         while (head < self.nodes.items.len) : (head += 1) {
             if (self.nodes.items.len > limit) return Error.TooComplex;
@@ -100,11 +106,11 @@ pub const Solver = struct {
         }
         var sides: [6]u8 = undefined;
         for (s.sides, &sides) |e, *o| o.* = @intFromEnum(e);
-        return .{ .pos = s.pos, .dx = s.dx, .dy = s.dy, .h = s.h, .sides = sides, .used = used, .phase = @intCast(s.moves % period) };
+        return .{ .pos = s.pos, .dx = s.dx, .dy = s.dy, .h = s.h, .sides = sides, .used = used, .switched = s.switched, .phase = @intCast(s.moves % period) };
     }
 
     fn decode(k: Key, tiles: []const u16) State {
-        var s: State = .{ .pos = k.pos, .dx = k.dx, .dy = k.dy, .h = k.h, .moves = k.phase };
+        var s: State = .{ .pos = k.pos, .dx = k.dx, .dy = k.dy, .h = k.h, .switched = k.switched, .moves = k.phase };
         for (k.sides, &s.sides) |e, *o| o.* = @enumFromInt(e);
         for (tiles, 0..) |t, i| {
             if (k.used >> @intCast(i) & 1 == 1) s.used.set(t);

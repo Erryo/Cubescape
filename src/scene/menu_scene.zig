@@ -6,13 +6,14 @@ const GlobalState = @import("../global_state.zig");
 const platform = @import("../core/platform.zig");
 const catalog = @import("../core/catalog.zig");
 const theme = @import("../core/theme.zig");
+const Icon = @import("../core/icons.zig").Icon;
 const Camera = @import("../core/camera.zig").Camera;
 const World = @import("../core/world.zig").World;
 const Solver = @import("../core/solver.zig").Solver;
 const Direction = @import("../core/direction.zig").Direction;
 
-/// Level, die im Hintergrund vorgespielt werden
-const Shows = [_]usize{ 11, 6, 8, 12, 3 };
+/// Level, die im Hintergrund vorgespielt werden, aus jeder Welt eins
+const Shows = [_]usize{ 3, 9, 14, 18, 26, 31 };
 
 pub const MenuScene = struct {
     allocator: std.mem.Allocator,
@@ -22,62 +23,75 @@ pub const MenuScene = struct {
     route: []Direction,
     at: usize,
     wait: f32,
+    time: f32,
 
     pub fn onStartup(self: *MenuScene, context: *SceneContext) anyerror!void {
         self.allocator = context.allocator;
-        self.show = 0;
+        // Die Welt, in der man zuletzt war
+        self.show = GlobalState.stage;
         self.route = &.{};
         self.camera = .{};
-        GlobalState.ui.colors = &theme.paper;
+        self.time = 0;
         GlobalState.ui.resetFocus();
         try self.startShow();
-        self.camera.snap(self.cameraGoal());
     }
 
     /// Der Loeser spielt im Hintergrund echte Level vor.
     fn startShow(self: *MenuScene) !void {
-        const level = catalog.levels[Shows[self.show]];
-        self.world = .init(level, &theme.paper, null);
+        const i = Shows[self.show];
+        const level = catalog.levels[i];
+        const colors = catalog.stages[i / catalog.PerStage].theme;
+        GlobalState.ui.colors = colors;
+        GlobalState.audio.setMusic(colors.look);
+        self.world = .init(level, colors, null);
+        self.world.skin = GlobalState.skin();
         self.at = 0;
-        self.wait = 0.4;
+        self.wait = 1.4;
         self.allocator.free(self.route);
         self.route = &.{};
         var solver: Solver = .{ .gpa = self.allocator };
         defer solver.deinit();
         if (try solver.solve(&level, 50_000)) |s| self.route = s.moves;
+        self.camera.snap(self.cameraGoal());
+        self.camera.distance *= 1.3;
     }
 
+    /// Tiefer Blick in die Landschaft, der langsam hin und her schwenkt
     fn cameraGoal(self: *MenuScene) Camera.Goal {
         const ui = &GlobalState.ui;
         const l = &self.world.level;
-        var target: rl.Vector3 = .{ .x = (@as(f32, @floatFromInt(l.width)) - 1) / 2, .y = 0, .z = (@as(f32, @floatFromInt(l.length)) - 1) / 2 };
-        const span: f32 = @floatFromInt(@max(l.width, l.length));
-        // Im Querformat steht das Level rechts, im Hochformat unten
+        var target: rl.Vector3 = .{ .x = (@as(f32, @floatFromInt(l.width)) - 1) / 2, .y = 0.5, .z = (@as(f32, @floatFromInt(l.length)) - 1) / 2 };
+        const span = @max(7.5, @as(f32, @floatFromInt(@max(l.width, l.length))));
+        const yaw = Camera.Default_Yaw + 0.16 * @sin(self.time * 0.13);
         if (ui.portrait()) {
-            target.x -= 0.2;
-            target.z -= 0.6;
-            return .{ .target = target, .distance = Camera.fit(span * 1.6, span * 2.0, ui.w / ui.h), .yaw = Camera.Default_Yaw };
+            target.x += 0.6;
+            target.z += 0.3;
+            return .{ .target = target, .distance = Camera.fit(span * 1.45, span * 2.1, ui.w / ui.h), .pitch = std.math.degreesToRadians(30.0), .yaw = yaw };
         }
-        target.x -= 1.2;
-        target.z += span * 0.42;
-        return .{ .target = target, .distance = Camera.fit(span * 2.5, span * 1.5, ui.w / ui.h), .yaw = Camera.Default_Yaw };
+        // Im Querformat steht das Level rechts
+        target.x -= 1.4;
+        target.z += span * 0.36;
+        return .{ .target = target, .distance = Camera.fit(span * 2.3, span * 1.5, ui.w / ui.h), .pitch = std.math.degreesToRadians(25.0), .yaw = yaw };
     }
 
     pub fn onUpdate(self: *MenuScene, context: *SceneContext, delta_time: f32) anyerror!void {
         const ui = &GlobalState.ui;
+        self.time += delta_time;
         self.world.update(delta_time);
         self.wait -= delta_time;
-        if (self.world.finished and self.wait < -1.8) {
-            self.show = (self.show + 1) % Shows.len;
-            try self.startShow();
+        if (self.world.finished and self.wait < -1.4) {
+            if (ui.close()) {
+                self.show = (self.show + 1) % Shows.len;
+                try self.startShow();
+            }
         } else if (self.world.idle() and self.wait <= 0 and self.at < self.route.len) {
             // Der Loeser kennt die echten Richtungen, move() dreht sie bei Verwirrung noch einmal um
             const d = self.route[self.at];
             self.world.move(if (self.world.state.confused > 0) d.inv() else d);
             self.at += 1;
-            self.wait = 0.36;
+            self.wait = 0.42;
         }
-        self.camera.follow(self.cameraGoal(), delta_time);
+        self.camera.follow(self.cameraGoal(), delta_time * 0.5);
         try self.world.draw(&GlobalState.renderer, &self.camera, rl.getScreenWidth(), rl.getScreenHeight());
 
         if (platform.escapePressed()) platform.leave();
@@ -85,46 +99,50 @@ pub const MenuScene = struct {
         ui.beginDraw();
         defer ui.endDraw();
         const portrait = ui.portrait();
-        const bw: f32 = if (portrait) 700 else 560;
-        const x: f32 = if (portrait) (ui.w - bw) / 2 else 130;
-        var y: f32 = if (portrait) ui.h * 0.50 else 470;
-        const title: f32 = if (portrait) 190 else 184;
-        ui.text("Cubescape", if (portrait) ui.w / 2 else x - 8, if (portrait) ui.h * 0.075 else 170, title, ui.colors.ink, if (portrait) .center else .left);
+        const bw: f32 = if (portrait) 860 else 640;
+        const x: f32 = if (portrait) (ui.w - bw) / 2 else 110;
+        const h = 112;
+        const gap = 32;
+        const half = (bw - gap) / 2;
+        const cx = x + bw / 2;
+        const title_y: f32 = if (portrait) ui.h * 0.075 else 130;
+        ui.shout("Cubescape", cx, title_y + 5 * @sin(self.time * 1.2), if (portrait) 196 else 158, .center);
         const total = GlobalState.progress.total();
-        if (total > 0) {
-            const cy: f32 = if (portrait) ui.h * 0.075 + 215 else 372;
-            const cx = if (portrait) ui.w / 2 - 100 else x;
-            ui.icon(.crown, cx, cy, 54, theme.gold);
-            ui.print("{d} / {d}", .{ total, catalog.Count * 3 }, cx + 72, cy + 2, 50, ui.colors.ink, .left);
-        }
+        ui.icon(.crown, cx - 118, title_y + if (portrait) @as(f32, 216) else 178, 54, theme.gold);
+        var buf: [32]u8 = undefined;
+        ui.shout(std.fmt.bufPrintZ(&buf, "{d} / {d}", .{ total, catalog.Count * 3 }) catch "", cx - 48, title_y + if (portrait) @as(f32, 218) else 180, 50, .left);
 
-        const h = 104;
-        if (portrait) y = ui.h - 4 * (h + 34) - 90;
-        if (ui.button(.{ .x = x, .y = y, .width = bw, .height = h }, "Spielen", .{ .fill = theme.sides[3], .size = 54 })) {
-            GlobalState.audio.play(.click, 1);
-            try context.switchTo(.levels);
-        }
-        y += h + 34;
-        if (ui.button(.{ .x = x, .y = y, .width = bw, .height = h }, "Level bauen", .{})) {
-            GlobalState.audio.play(.click, 1);
-            try context.switchTo(.editor);
-        }
-        y += h + 34;
-        if (ui.button(.{ .x = x, .y = y, .width = bw, .height = h }, "Steuerung", .{})) {
-            GlobalState.audio.play(.click, 1);
-            try context.switchTo(.controls);
-        }
-        y += h + 34;
-        const sound = GlobalState.audio.enabled;
-        if (ui.button(.{ .x = x, .y = y, .width = h, .height = h }, "", .{ .icon = if (sound) .sound else .mute })) {
-            GlobalState.audio.enabled = !sound;
-            GlobalState.progress.sound = !sound;
-            GlobalState.progress.save();
+        var y: f32 = if (portrait) ui.h - 3 * h - 2 * gap - 24 - 110 else 500;
+        if (ui.button(.{ .x = x, .y = y, .width = bw, .height = h + 24 }, "Spielen", .{ .fill = theme.sides[3], .size = 66 })) try self.go(context, .levels);
+        y += h + 24 + gap;
+        if (ui.button(.{ .x = x, .y = y, .width = half, .height = h }, "Steine", .{ .icon = .stone })) try self.go(context, .stones);
+        if (ui.button(.{ .x = x + half + gap, .y = y, .width = half, .height = h }, "Bauen", .{ .icon = .spawn })) try self.go(context, .editor);
+        y += h + gap;
+        const p = &GlobalState.progress;
+        if (ui.button(.{ .x = x, .y = y, .width = h, .height = h }, "", .{ .icon = if (p.sound) .sound else .mute, .active = !p.sound })) {
+            p.sound = !p.sound;
+            GlobalState.audio.enabled = p.sound;
+            p.save();
             GlobalState.audio.play(.click, 1);
         }
+        if (ui.button(.{ .x = x + h + gap, .y = y, .width = h, .height = h }, "", .{ .icon = .music, .active = !p.music })) {
+            p.music = !p.music;
+            GlobalState.audio.music.playing = p.music;
+            p.save();
+            GlobalState.audio.play(.click, 1);
+        }
+        const rest = x + 2 * (h + gap);
         if (platform.is_desktop) {
-            if (ui.button(.{ .x = x + h + 30, .y = y, .width = bw - h - 30, .height = h }, "Beenden", .{})) GlobalState.quit = true;
-        }
+            const w = (bw - 2 * (h + gap) - gap) / 2;
+            if (ui.button(.{ .x = rest, .y = y, .width = w, .height = h }, "Tasten", .{ .size = 40 })) try self.go(context, .controls);
+            if (ui.button(.{ .x = rest + w + gap, .y = y, .width = w, .height = h }, "Ende", .{ .size = 40 })) GlobalState.quit = true;
+        } else if (ui.button(.{ .x = rest, .y = y, .width = bw - 2 * (h + gap), .height = h }, "Steuerung", .{})) try self.go(context, .controls);
+    }
+
+    fn go(self: *MenuScene, context: *SceneContext, scene: SceneId) !void {
+        _ = self;
+        GlobalState.audio.play(.click, 1);
+        try context.switchTo(scene);
     }
 
     pub fn onCleanup(self: *MenuScene, context: *SceneContext) anyerror!void {

@@ -25,6 +25,14 @@ pub const Block = union(enum) {
     /// Verwirrungsstein: sieht aus wie `simple`, bis man darauf getreten ist.
     confusion,
     checkpoint,
+    /// Eis: liegt der Stein ganz darauf, rutscht er in Kipprichtung weiter.
+    ice,
+    /// Schalter: jedes Mal, wenn der Stein darauf landet, wechseln alle Bruecken.
+    button,
+    /// Bruecke, die am Anfang da ist
+    bridge_on,
+    /// Bruecke, die am Anfang fehlt
+    bridge_off,
     effect: Effect,
 
     /// Typname fuer die Leveldatei.
@@ -48,7 +56,7 @@ pub const Block = union(enum) {
 };
 
 test "Blocknamen gehen hin und zurueck" {
-    const all = [_]Block{ .simple, .wall, .spikes, .weak, .confusion, .checkpoint, .{ .effect = .dash }, .{ .effect = .armor_once } };
+    const all = [_]Block{ .simple, .wall, .spikes, .weak, .confusion, .checkpoint, .ice, .button, .bridge_off, .{ .effect = .dash }, .{ .effect = .armor_once } };
     for (all) |b| try std.testing.expectEqual(b, Block.fromName(b.name()).?);
     try std.testing.expectEqual(null, Block.fromName("quatsch"));
 }

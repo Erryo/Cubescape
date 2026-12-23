@@ -8,6 +8,8 @@ const Key = "progress";
 pub const Progress = struct {
     best: [catalog.Count]u16 = @splat(0),
     sound: bool = true,
+    music: bool = true,
+    skin: usize = 0,
 
     pub fn load() Progress {
         var p: Progress = .{};
@@ -19,6 +21,8 @@ pub const Progress = struct {
             const name = it.next().?;
             const value = std.fmt.parseInt(u16, it.next() orelse continue, 10) catch continue;
             if (std.mem.eql(u8, name, "sound")) p.sound = value != 0;
+            if (std.mem.eql(u8, name, "music")) p.music = value != 0;
+            if (std.mem.eql(u8, name, "skin")) p.skin = value;
             for (0..catalog.Count) |i| {
                 if (std.mem.eql(u8, name, &catalog.id(i))) p.best[i] = value;
             }
@@ -29,7 +33,7 @@ pub const Progress = struct {
     pub fn save(self: *const Progress) void {
         var buf: [1024]u8 = undefined;
         var w: std.Io.Writer = .fixed(&buf);
-        w.print("sound={d}\n", .{@intFromBool(self.sound)}) catch return;
+        w.print("sound={d}\nmusic={d}\nskin={d}\n", .{ @intFromBool(self.sound), @intFromBool(self.music), self.skin }) catch return;
         for (self.best, 0..) |b, i| {
             if (b > 0) w.print("{s}={d}\n", .{ catalog.id(i), b }) catch return;
         }

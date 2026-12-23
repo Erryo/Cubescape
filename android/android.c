@@ -90,6 +90,18 @@ void cs_leave(void) {
     (*activity->vm)->DetachCurrentThread(activity->vm);
 }
 
+/// Kurzes Brummen
+void cs_vibrate(int ms) {
+    ANativeActivity *activity = GetAndroidApp()->activity;
+    JNIEnv *env = NULL;
+    if ((*activity->vm)->AttachCurrentThread(activity->vm, &env, NULL) != JNI_OK) return;
+    jclass class = (*env)->GetObjectClass(env, activity->clazz);
+    jmethodID buzz = (*env)->GetMethodID(env, class, "buzz", "(I)V");
+    if (buzz) (*env)->CallVoidMethod(env, activity->clazz, buzz, ms);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*activity->vm)->DetachCurrentThread(activity->vm);
+}
+
 static FILE *open_save(const char *key, size_t key_len, const char *mode) {
     char path[512];
     const int n = snprintf(path, sizeof path, "%s/%.*s", GetAndroidApp()->activity->internalDataPath, (int)key_len, key);
