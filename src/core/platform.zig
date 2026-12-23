@@ -12,6 +12,7 @@ extern fn cs_load(key: [*]const u8, key_len: usize, buf: [*]u8, max: usize) usiz
 extern fn cs_pointer(out: *[4]f32) void;
 extern fn cs_canvas_size(out: *[2]i32) void;
 extern fn cs_ready() void;
+extern fn cs_leave() void;
 
 const SaveDir = "save/";
 
@@ -71,4 +72,9 @@ pub fn syncWindow() void {
 /// Sagt der Webseite, dass das erste Bild fertig ist.
 pub fn ready() void {
     if (is_web) cs_ready();
+}
+
+/// Zurueck-Taste im Hauptmenue: die Android-App geht in den Hintergrund, sonst passiert nichts.
+pub fn leave() void {
+    if (is_web) cs_leave();
 }

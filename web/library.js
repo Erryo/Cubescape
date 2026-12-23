@@ -62,5 +62,7 @@ addToLibrary({
     HEAPU8.set(bytes, buf);
     return bytes.length;
   },
+  // Nur in der Android-App: Zurueck im Hauptmenue legt das Spiel weg
+  cs_leave() { window.AndroidApp?.leave(); },
   cs_ready() { document.body.classList.add("ready"); },
 });

@@ -80,6 +80,7 @@ pub const MenuScene = struct {
         self.camera.follow(self.cameraGoal(), delta_time);
         try self.world.draw(&GlobalState.renderer, &self.camera, rl.getScreenWidth(), rl.getScreenHeight());
 
+        if (rl.isKeyPressed(.escape)) platform.leave();
         ui.navigate();
         ui.beginDraw();
         defer ui.endDraw();

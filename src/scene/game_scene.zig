@@ -70,7 +70,9 @@ pub const GameScene = struct {
     pub fn onUpdate(self: *GameScene, context: *SceneContext, delta_time: f32) anyerror!void {
         const ui = &GlobalState.ui;
         const keys = &GlobalState.game_binds;
-        if (rl.isKeyPressed(.escape) and self.mode != .done) self.setPaused(self.mode == .playing);
+        if (rl.isKeyPressed(.escape)) {
+            if (self.mode == .done) try context.switchTo(if (GlobalState.playing == .custom) .editor else .levels) else self.setPaused(self.mode == .playing);
+        }
         if (self.mode == .playing) {
             if (keys.check(.to_menu, .isPressed)) try context.switchTo(.levels);
             if (keys.check(.restart, .isPressed)) self.load();
