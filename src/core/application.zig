@@ -50,7 +50,7 @@ pub const Application = struct {
 
     /// Ein Bild. Der Browser ruft das selbst auf, auf dem Desktop macht es run().
     pub fn frame(app: *Application) void {
-        platform.syncWindow();
+        platform.beginFrame();
         app.window.syncSize();
         app.time.update(@floatCast(app.window.getTime()));
         // Nach einer Pause (Tab im Hintergrund) nicht alles auf einmal nachholen

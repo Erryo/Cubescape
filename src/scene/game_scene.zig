@@ -4,6 +4,7 @@ const SceneContext = @import("context.zig").SceneContext;
 const SceneId = @import("id.zig").SceneId;
 const GlobalState = @import("../global_state.zig");
 const catalog = @import("../core/catalog.zig");
+const platform = @import("../core/platform.zig");
 const theme = @import("../core/theme.zig");
 const rules = @import("../core/rules.zig");
 const Direction = rules.Direction;
@@ -70,7 +71,7 @@ pub const GameScene = struct {
     pub fn onUpdate(self: *GameScene, context: *SceneContext, delta_time: f32) anyerror!void {
         const ui = &GlobalState.ui;
         const keys = &GlobalState.game_binds;
-        if (rl.isKeyPressed(.escape)) {
+        if (platform.escapePressed()) {
             if (self.mode == .done) try context.switchTo(if (GlobalState.playing == .custom) .editor else .levels) else self.setPaused(self.mode == .playing);
         }
         if (self.mode == .playing) {
@@ -148,12 +149,13 @@ pub const GameScene = struct {
     fn swipeDirection(self: *GameScene) ?Direction {
         const ui = &GlobalState.ui;
         if (ui.pointer.pressed) self.swipe = if (self.onHud(ui.pos)) null else ui.pos;
-        if (!ui.pointer.down) self.swipe = null;
         const from = self.swipe orelse return null;
+        // Beim Loslassen noch einmal pruefen, ein schneller Wisch passt zwischen zwei Bilder
+        if (!ui.pointer.down) self.swipe = null;
         const d = ui.pos.subtract(from);
         if (d.length() < SwipeLength) return null;
         // Weiterziehen kippt noch einmal
-        self.swipe = ui.pos;
+        if (ui.pointer.down) self.swipe = ui.pos;
         return self.screenDirection(d);
     }
 

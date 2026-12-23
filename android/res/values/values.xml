@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <color name="background">#FFFFFF</color>
-    <style name="Game" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <style name="Game" parent="@android:style/Theme.Material.Light.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@color/background</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- Der Streifen neben der Frontkamera bleibt frei, sonst verdeckt sie Knoepfe -->
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27">never</item>
     </style>
 </resources>

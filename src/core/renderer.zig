@@ -9,7 +9,7 @@ const Theme = @import("theme.zig").Theme;
 const Camera = @import("camera.zig").Camera;
 const lvl = @import("level.zig");
 
-const ShaderHeader = if (platform.is_web)
+const ShaderHeader = if (!platform.is_desktop)
     "#version 300 es\nprecision highp float;\nprecision highp int;\n"
 else
     "#version 330 core\n";
@@ -208,8 +208,7 @@ fn loadShader(vert: ?[:0]const u8, frag: [:0]const u8) !rl.Shader {
 }
 
 fn shaderText(gpa: std.mem.Allocator, path: [:0]const u8) ![:0]u8 {
-    if (!rl.fileExists(path)) return error.ShaderMissing;
-    const text = rl.loadFileText(path);
+    const text = platform.loadText(path) orelse return error.ShaderMissing;
     defer rl.unloadFileText(text);
     return std.mem.concatWithSentinel(gpa, u8, &.{ ShaderHeader, text }, 0);
 }

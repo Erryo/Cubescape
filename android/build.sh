@@ -1,28 +1,37 @@
 #!/bin/sh
-# Baut zig-out/cubescape.apk aus dem Web-Build.
+# Baut zig-out/cubescape.apk.
 #
-# Vorher:  zig build -Dtarget=wasm32-emscripten -Doptimize=ReleaseSmall
-# Pakete:  apt install aapt apksigner zipalign dalvik-exchange libandroid-23-java default-jdk-headless
-# KEYSTORE zeigt auf den Schluessel (Passwort in KEYSTORE_PASS). Updates lassen sich auf dem Handy
-# nur installieren, wenn sie mit demselben Schluessel signiert sind. Er gehoert nicht ins Repo.
+# ANDROID_HOME      Android SDK mit "platforms;android-35", "build-tools;35.0.1" und "ndk;27.3.13750724"
+# KEYSTORE          Schluessel zum Signieren, Passwort in KEYSTORE_PASS. Updates lassen sich auf dem Handy
+#                   nur installieren, wenn sie denselben Schluessel haben. Er gehoert nicht ins Repo.
+# TARGETS           Prozessortypen, ohne Angabe alle drei
 set -eu
 cd "$(dirname "$0")/.."
-: "${KEYSTORE:?KEYSTORE ist nicht gesetzt}" "${KEYSTORE_PASS:?KEYSTORE_PASS ist nicht gesetzt}"
+: "${ANDROID_HOME:?fehlt}" "${KEYSTORE:?fehlt}" "${KEYSTORE_PASS:?fehlt}"
 export KEYSTORE_PASS
-jar=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}
+export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.3.13750724}"
+tools=$ANDROID_HOME/build-tools/35.0.1
+jar=$ANDROID_HOME/platforms/android-35/android.jar
 out=zig-out/android
 rm -rf "$out"
-mkdir -p "$out/classes" "$out/assets"
+mkdir -p "$out/classes" "$out/dex" "$out/assets/assets"
 
-cp zig-out/web/index.html zig-out/web/cubescape.js "$out/assets/"
+for target in ${TARGETS:-aarch64-linux-android arm-linux-androideabi x86_64-linux-android}; do
+    zig build -Dtarget="$target.24" -Doptimize=ReleaseSafe
+done
+
+# Das Spiel sucht seine Dateien wie auf dem Desktop unter assets/
+cp -r assets/game_binds.json assets/fonts assets/shaders assets/levels "$out/assets/assets/"
 javac -nowarn -source 8 -target 8 -bootclasspath "$jar" -d "$out/classes" \
     android/java/io/github/erryo/cubescape/MainActivity.java
-dalvik-exchange --dex --min-sdk-version=24 --output="$out/classes.dex" "$out/classes"
+"$tools/d8" --release --min-api 24 --lib "$jar" --output "$out/dex" "$out"/classes/io/github/erryo/cubescape/*.class
 
-# Ab Android 11 muss resources.arsc unkomprimiert sein
-aapt package -f -0 arsc -M android/AndroidManifest.xml -S android/res -A "$out/assets" -I "$jar" -F "$out/raw.apk"
-(cd "$out" && aapt add raw.apk classes.dex >/dev/null)
-zipalign -f -p 4 "$out/raw.apk" "$out/aligned.apk"
-apksigner sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASS --out zig-out/cubescape.apk "$out/aligned.apk"
-apksigner verify --min-sdk-version 24 zig-out/cubescape.apk
+"$tools/aapt2" compile --dir android/res -o "$out/res.zip"
+"$tools/aapt2" link --manifest android/AndroidManifest.xml -I "$jar" -A "$out/assets" -o "$out/raw.apk" "$out/res.zip"
+(cd "$out/dex" && zip -q ../raw.apk classes.dex)
+# Bibliotheken bleiben unkomprimiert, Android laedt sie direkt aus dem APK
+(cd "$out" && zip -q -0 -r raw.apk lib)
+"$tools/zipalign" -f -P 16 4 "$out/raw.apk" "$out/aligned.apk"
+"$tools/apksigner" sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASS --out zig-out/cubescape.apk "$out/aligned.apk"
+"$tools/apksigner" verify zig-out/cubescape.apk
 ls -l zig-out/cubescape.apk

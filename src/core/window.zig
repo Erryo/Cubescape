@@ -31,7 +31,7 @@ pub const Window = struct {
         rl.setTraceLogLevel(.warning);
         rl.setConfigFlags(.{
             .vsync_hint = true,
-            .window_resizable = !platform.is_web,
+            .window_resizable = platform.is_desktop,
         });
 
         rl.initWindow(@intCast(width), @intCast(height), params.title);
@@ -40,8 +40,9 @@ pub const Window = struct {
             return error.InitFailed;
         }
 
-        // Im Browser gibt der Bildschirm den Takt vor
-        if (!platform.is_web) rl.setTargetFPS(60);
+        platform.init();
+        // Im Browser und auf Android gibt der Bildschirm den Takt vor
+        if (platform.is_desktop) rl.setTargetFPS(60);
         // Esc soll pausieren und nicht das Spiel beenden
         rl.setExitKey(.null);
 

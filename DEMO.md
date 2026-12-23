@@ -12,7 +12,8 @@ Zig 0.15.2:
 - `zig build check` – rechnet für jedes Level den kürzesten Weg aus
 - `zig build -Dtarget=wasm32-emscripten -Doptimize=ReleaseSmall` – Browser, Ergebnis in `zig-out/web`.
   Dafür muss `EMSDK` auf ein installiertes emsdk zeigen (getestet mit 4.0.15).
-- `android/build.sh` – Android-App `zig-out/cubescape.apk`, verpackt den Browser-Build von oben. Benötigte Pakete stehen im Skript.
+- `android/build.sh` – Android-App, Ergebnis `zig-out/cubescape.apk` (natives Zig, kein Browser). Braucht das
+  Android SDK mit NDK, Details stehen im Skript. Läuft ab Android 7, nur im Hochformat.
 
 ## Aufbau
 

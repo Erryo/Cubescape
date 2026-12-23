@@ -3,6 +3,7 @@ const rl = @import("raylib");
 const SceneContext = @import("context.zig").SceneContext;
 const GlobalState = @import("../global_state.zig");
 const catalog = @import("../core/catalog.zig");
+const platform = @import("../core/platform.zig");
 const theme = @import("../core/theme.zig");
 const Camera = @import("../core/camera.zig").Camera;
 const World = @import("../core/world.zig").World;
@@ -77,7 +78,7 @@ pub const LevelScene = struct {
         defer ui.endDraw();
         const portrait = ui.portrait();
         const m: f32 = 48;
-        if (ui.button(.{ .x = m, .y = m, .width = 104, .height = 104 }, "", .{ .icon = .back }) or rl.isKeyPressed(.escape))
+        if (ui.button(.{ .x = m, .y = m, .width = 104, .height = 104 }, "", .{ .icon = .back }) or platform.escapePressed())
             try context.switchTo(.menu);
 
         const total = progress.total();

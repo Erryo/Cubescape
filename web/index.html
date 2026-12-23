@@ -30,12 +30,6 @@
   };
   // Pfeiltasten und Leertaste sollen die Seite nicht scrollen
   addEventListener("keydown", (e) => { if (/^(Arrow|Space|Tab)/.test(e.code)) e.preventDefault(); });
-  // Zurueck-Taste der Android-App, wirkt wie Escape. Mindestens ein Bild lang gedrueckt halten.
-  const back = () => {
-    const key = (type) => dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
-    key("keydown");
-    setTimeout(key, 80, "keyup");
-  };
 </script>
 <script src="cubescape.js" onerror="fail()"></script>
 </body>

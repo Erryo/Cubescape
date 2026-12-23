@@ -80,7 +80,7 @@ pub const MenuScene = struct {
         self.camera.follow(self.cameraGoal(), delta_time);
         try self.world.draw(&GlobalState.renderer, &self.camera, rl.getScreenWidth(), rl.getScreenHeight());
 
-        if (rl.isKeyPressed(.escape)) platform.leave();
+        if (platform.escapePressed()) platform.leave();
         ui.navigate();
         ui.beginDraw();
         defer ui.endDraw();
@@ -122,7 +122,7 @@ pub const MenuScene = struct {
             GlobalState.progress.save();
             GlobalState.audio.play(.click, 1);
         }
-        if (!platform.is_web) {
+        if (platform.is_desktop) {
             if (ui.button(.{ .x = x + h + 30, .y = y, .width = bw - h - 30, .height = h }, "Beenden", .{})) GlobalState.quit = true;
         }
     }

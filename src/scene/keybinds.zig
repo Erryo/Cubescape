@@ -57,8 +57,7 @@ pub const BindList = struct {
     pub fn import_defaults(name: []const u8, allocator: std.mem.Allocator) !BindList {
         const full_path = try std.mem.concatWithSentinel(allocator, u8, &.{ Path, name, json_suffix }, 0);
         defer allocator.free(full_path);
-        if (!rl.fileExists(full_path)) return error.FileNotFound;
-        const json_data = rl.loadFileText(full_path);
+        const json_data = platform.loadText(full_path) orelse return error.FileNotFound;
         defer rl.unloadFileText(json_data);
 
         var list = BindList.init(allocator);

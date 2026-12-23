@@ -172,7 +172,7 @@ pub const EditorScene = struct {
             return;
         }
         // Rechte Maustaste loescht immer
-        if (!platform.is_web and rl.isMouseButtonDown(.right)) {
+        if (platform.is_desktop and rl.isMouseButtonDown(.right)) {
             if (hover) |c| self.place(.{ .block = .empty }, c);
             return;
         }
@@ -273,7 +273,7 @@ pub const EditorScene = struct {
         const g: f32 = 22;
         const portrait = ui.portrait();
 
-        if (ui.button(.{ .x = m, .y = m, .width = b, .height = b }, "", .{ .icon = .back }) or rl.isKeyPressed(.escape)) {
+        if (ui.button(.{ .x = m, .y = m, .width = b, .height = b }, "", .{ .icon = .back }) or platform.escapePressed()) {
             self.save();
             try context.switchTo(.menu);
         }

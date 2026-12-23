@@ -4,6 +4,7 @@ const SceneContext = @import("context.zig").SceneContext;
 const GlobalState = @import("../global_state.zig");
 const Keybinds = @import("keybinds.zig");
 const KeyName = Keybinds.KeyName;
+const platform = @import("../core/platform.zig");
 const theme = @import("../core/theme.zig");
 
 const Rows = [_]struct { key: KeyName, label: [:0]const u8 }{
@@ -36,7 +37,7 @@ pub const ControlsScene = struct {
         const was_waiting = self.waiting != null;
         if (self.waiting) |name| {
             const key = rl.getKeyPressed();
-            if (key == .escape) {
+            if (key == .escape or platform.escapePressed()) {
                 self.waiting = null;
             } else if (key != .null) {
                 try rebind(binds, name, key);
@@ -55,7 +56,7 @@ pub const ControlsScene = struct {
         ui.text("Steuerung", ui.w / 2, m + 4, 88, ui.colors.ink, .center);
         // Enter soll nicht gleichzeitig eine Taste belegen und einen Knopf druecken
         const locked = was_waiting;
-        if (ui.button(.{ .x = m, .y = m, .width = 104, .height = 104 }, "", .{ .icon = .back, .disabled = locked }) or (!was_waiting and rl.isKeyPressed(.escape)))
+        if (ui.button(.{ .x = m, .y = m, .width = 104, .height = 104 }, "", .{ .icon = .back, .disabled = locked }) or (!was_waiting and platform.escapePressed()))
             try context.switchTo(.menu);
 
         ui.panel(.{ .x = x, .y = top - 24, .width = w, .height = row_h * Rows.len + 48 });

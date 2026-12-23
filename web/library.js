@@ -3,8 +3,9 @@ addToLibrary({
   $CS__postset: "CS.setup();",
   $CS: {
     x: -1, y: -1, down: 0, touch: 0,
-    // Schneller Tipp: gedrueckt und losgelassen zwischen zwei Bildern soll trotzdem ankommen
-    tapped: 0,
+    // Schneller Tipp: gedrueckt und losgelassen zwischen zwei Bildern soll trotzdem ankommen,
+    // und zwar dort, wo er angefangen hat
+    tapped: 0, startX: 0, startY: 0,
     memory: {},
     setup() {
       const canvas = Module.canvas;
@@ -19,7 +20,7 @@ addToLibrary({
       };
       canvas.addEventListener("pointerdown", (e) => {
         if (!e.isPrimary || e.button !== 0) return;
-        at(e); CS.down = 1; CS.tapped = 1;
+        at(e); CS.down = 1; CS.tapped = 1; CS.startX = CS.x; CS.startY = CS.y;
         window.focus();
         try { canvas.setPointerCapture(e.pointerId); } catch {}
       });
@@ -32,8 +33,8 @@ addToLibrary({
   cs_pointer__deps: ["$CS"],
   cs_pointer(out) {
     const i = out >> 2;
-    HEAPF32[i] = CS.x;
-    HEAPF32[i + 1] = CS.y;
+    HEAPF32[i] = CS.tapped ? CS.startX : CS.x;
+    HEAPF32[i + 1] = CS.tapped ? CS.startY : CS.y;
     HEAPF32[i + 2] = CS.down || CS.tapped;
     HEAPF32[i + 3] = CS.touch;
     CS.tapped = 0;
@@ -62,7 +63,5 @@ addToLibrary({
     HEAPU8.set(bytes, buf);
     return bytes.length;
   },
-  // Nur in der Android-App: Zurueck im Hauptmenue legt das Spiel weg
-  cs_leave() { window.AndroidApp?.leave(); },
   cs_ready() { document.body.classList.add("ready"); },
 });
