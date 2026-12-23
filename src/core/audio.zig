@@ -48,7 +48,9 @@ pub const Audio = struct {
     pub fn update(self: *Audio) void {
         if (!self.ready) return;
         var buf: [Buffer * 2]i16 = undefined;
-        while (rl.isAudioStreamProcessed(self.stream)) {
+        // Hoechstens zwei Stuecke, sonst kaeme ein sehr langsames Geraet nie mehr heraus
+        for (0..2) |_| {
+            if (!rl.isAudioStreamProcessed(self.stream)) return;
             self.music.render(&buf);
             rl.updateAudioStream(self.stream, &buf, Buffer);
         }
