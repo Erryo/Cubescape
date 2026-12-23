@@ -487,7 +487,7 @@ pub const GameScene = struct {
         const e = 1 - (1 - t) * (1 - t) * (1 - t);
         ui.dim(0.35 * t);
         const w: f32 = 860;
-        const h: f32 = 690;
+        const h: f32 = if (self.new_skin == null) 690 else 770;
         const r: rl.Rectangle = .{ .x = (ui.w - w) / 2, .y = (ui.h - h) / 2 + (1 - e) * 500, .width = w, .height = h };
         ui.panel(r);
         const c = ui.w / 2;
@@ -526,8 +526,8 @@ pub const GameScene = struct {
         }
 
         if (self.new_skin) |s| {
-            ui.icon(.stone, r.x + 70, r.y + h - 224, 54, theme.sides[5]);
-            ui.print("Neuer Stein: {s}!", .{s.name}, r.x + 140, r.y + h - 220, 46, ui.colors.ink, .left);
+            ui.icon(.stone, r.x + 70, r.y + h - 250, 54, theme.sides[5]);
+            ui.print("Neuer Stein: {s}!", .{s.name}, r.x + 140, r.y + h - 246, 46, ui.colors.ink, .left);
         }
         const y = r.y + h - 160;
         const custom = GlobalState.playing == .custom;

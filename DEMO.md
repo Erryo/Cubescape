@@ -51,7 +51,7 @@ Hier war der Plan nicht eindeutig. Alles steht in `rules.zig` und lässt sich do
 - **Verwirrung:** 5 Züge lang.
 - **Ziel:** der Stein muss genau auf allen Zielfeldern stehen.
 - **Checkpoint:** speichert Stein, Effekte, Boden und Zugzahl.
-- **5 Kronen:** in 7 Leveln ist „unsere Route“ absichtlich 2 Züge zu lang, damit sie erreichbar sind.
+- **5 Kronen:** in 10 Leveln ist „unsere Route“ absichtlich 2 Züge zu lang, damit sie erreichbar sind.
 - **Eis:** liegt der Stein ganz auf Eis, rutscht er in Kipprichtung weiter, bis Eis oder Platz zu Ende ist.
 - **Schalter:** jedes Mal, wenn der Stein darauf landet, tauschen alle Brücken zwischen da und weg.
 - **Tipp:** zeigt den nächsten Zug auf dem kürzesten Weg. Danach gibt es höchstens 2 Kronen.

@@ -405,6 +405,9 @@ pub const World = struct {
             .east => 0,
             .west => std.math.pi,
         };
+        // Einer schwebt ueber dem Stein, die am Boden koennen dahinter verschwinden
+        const bob = 0.5 + 0.5 * @sin(self.time * 5);
+        r.draw(r.icon.get(.arrow), Matrix.scale(0.7, 0.10, 0.7).multiply(.rotateY(turn)).multiply(.translate(c.x + dx * 0.18 * bob, @as(f32, @floatFromInt(self.shown.h)) + 0.4, c.z + dz * 0.18 * bob)), theme.mix(theme.gold, .white, 0.35 * bob), .{ .glow = 0.9 });
         const edge = 0.5 * (@abs(dx) * @as(f32, @floatFromInt(self.shown.dx)) + @abs(dz) * @as(f32, @floatFromInt(self.shown.dy)));
         for (0..2) |k| {
             const f: f32 = @floatFromInt(k);
@@ -494,7 +497,7 @@ pub const World = struct {
                 self.plate(r, c, y, .checkpoint, if (active) theme.checkpoint else theme.mix(theme.checkpoint, self.colors.ground, 0.55), 0);
             },
             .ice => {
-                const top = theme.mix(theme.ice, .white, 0.18);
+                const top = theme.mix(theme.ice, theme.armor, 0.32);
                 r.draw(self.rock(r, c), .translate(cx(c), y, cz(c)), theme.mix(theme.ice, self.colors.side, 0.45), .{ .detail = 0.4 });
                 r.draw(r.slab, .translate(cx(c), y, cz(c)), top, .{ .glow = 0.28 });
                 // Lichtstreifen wandern ueber die Flaeche
