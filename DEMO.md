@@ -50,10 +50,11 @@ Hier war der Plan nicht eindeutig. Alles steht in `rules.zig` und lässt sich do
 - **Bewegliche Steine:** fahren pro Zug ein Feld, nicht nach Zeit.
 - **Verwirrung:** 5 Züge lang.
 - **Ziel:** der Stein muss genau auf allen Zielfeldern stehen.
-- **Checkpoint:** speichert Stein, Effekte, Boden und Zugzahl.
+- **Checkpoint:** speichert Stein, Effekte, Boden und Zugzahl, aber nie eine Sackgasse.
 - **5 Kronen:** in 10 Leveln ist „unsere Route“ absichtlich 2 Züge zu lang, damit sie erreichbar sind.
 - **Eis:** liegt der Stein ganz auf Eis, rutscht er in Kipprichtung weiter, bis Eis oder Platz zu Ende ist.
 - **Schalter:** jedes Mal, wenn der Stein darauf landet, tauschen alle Brücken zwischen da und weg.
-- **Tipp:** zeigt den nächsten Zug auf dem kürzesten Weg. Danach gibt es höchstens 2 Kronen.
+- **Tipp:** zeigt den nächsten Zug auf dem kürzesten Weg. In einer Sackgasse setzt er den Stein an die letzte Stelle
+  zurück, von der es noch einen Weg gibt. Danach gibt es höchstens 2 Kronen.
 - **Steine:** Neue gibt es ab 6, 14, 26, 42, 60 und 80 Kronen. Sie sehen nur anders aus.
 - **Ebenen:** ab 8, 20, 34, 44 und 56 Kronen. In der Demo kann man sie trotzdem öffnen.

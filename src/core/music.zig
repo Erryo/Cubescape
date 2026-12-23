@@ -74,6 +74,8 @@ pub const Music = struct {
     next_voice: usize = 0,
     /// Achtelnoten seit dem Anfang des Lieds
     step: u32 = 0,
+    /// Wo jedes Lied stehen geblieben ist, dort geht es beim naechsten Mal weiter
+    places: std.EnumArray(Look, u32) = .initFill(0),
     until_step: f32 = 0,
     /// Stelle der Melodie auf der Tonleiter
     rng: std.Random.DefaultPrng = .init(1),
@@ -135,11 +137,14 @@ pub const Music = struct {
             self.start(.bass, low, 0.10, 0, beat);
         }
 
-        // Melodie: vier Takte je Phrase, B ist anders, die letzte endet auf dem Grundton
+        // Melodie: vier Takte je Phrase, B ist anders, und die Wiederholungen von A enden jedes Mal neu.
+        // Alle 16 Takte kommt ein neues Thema, erst nach 128 Takten geht es von vorne los.
         const phrase = bar / 4 % 4;
         if (section != 1 or phrase % 2 == 0) {
+            const theme = bar / 16 % 8;
+            const ending: u32 = if (phrase != 2 and bar % 4 >= 2) phrase *% 50021 else 0;
             const kind: u32 = if (phrase == 2) 1 else 0;
-            var r = std.Random.DefaultPrng.init(song.seed *% 977 +% kind *% 31 +% (bar % 4) *% 131 +% section / 2 *% 7);
+            var r = std.Random.DefaultPrng.init(song.seed *% 977 +% kind *% 31 +% (bar % 4) *% 131 +% theme *% 7919 +% ending);
             const random = r.random();
             var degree: i32 = 7 + random.intRangeAtMost(i32, -2, 3);
             for (0..eighth + 1) |k| {
@@ -183,8 +188,9 @@ pub const Music = struct {
             const goal: f32 = if (self.playing and self.look == self.wanted) 1 else 0;
             self.volume += std.math.clamp(goal - self.volume, -1.6 / @as(f32, Rate), 0.7 / @as(f32, Rate));
             if (self.volume <= 0 and self.look != self.wanted) {
+                self.places.set(self.look, self.step - self.step % 8);
                 self.look = self.wanted;
-                self.step = 0;
+                self.step = self.places.get(self.look);
                 self.until_step = 0;
                 self.voices = @splat(.{});
             }

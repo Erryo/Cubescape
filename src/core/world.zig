@@ -10,6 +10,7 @@ const Cell = lvl.Cell;
 const rules = @import("rules.zig");
 const State = rules.State;
 const Direction = rules.Direction;
+const Solver = @import("solver.zig").Solver;
 const Player = @import("player.zig").Player;
 const player_mod = @import("player.zig");
 const Effect = @import("block.zig").Effect;
@@ -30,7 +31,8 @@ const Skin = @import("skins.zig").Skin;
 
 const Particle = struct { pos: Vector3, vel: Vector3, size: f32, life: f32, color: rl.Color };
 
-const Checkpoint = struct { state: State, turn: Matrix, faces: [6]u3, cell: ?Cell };
+/// Ein kompletter Stand, zu dem man zurueck kann
+pub const Checkpoint = struct { state: State, turn: Matrix, faces: [6]u3, cell: ?Cell };
 
 pub const World = struct {
     level: Level,
@@ -163,12 +165,13 @@ pub const World = struct {
         }
         if (landing.checkpoint) |c| {
             const same = if (self.checkpoint.cell) |old| old.eql(c) else false;
-            if (!same) {
+            if (!same and hopeful(&self.level, &after)) {
                 self.sound(.checkpoint, 1);
                 self.burst(feet, 12, theme.checkpoint, 3, 0.14);
             }
-            // Auch beim zweiten Mal wird gespeichert, sonst verliert man neue Effekte
-            self.checkpoint = .{ .state = after, .turn = self.player.turn, .faces = self.player.faces, .cell = c };
+            // Auch beim zweiten Mal wird gespeichert, sonst verliert man neue Effekte.
+            // Aber nie in einer Sackgasse, sonst kaeme man nach jedem Sturz dorthin zurueck.
+            if (hopeful(&self.level, &after)) self.checkpoint = .{ .state = after, .turn = self.player.turn, .faces = self.player.faces, .cell = c };
         }
         switch (landing.outcome) {
             .ok => {},
@@ -197,6 +200,19 @@ pub const World = struct {
         var it = s.cells();
         while (it.next()) |c| if (rules.blockAt(&self.level, s, c) == .spikes) return true;
         return false;
+    }
+
+    pub fn snapshot(self: *const World) Checkpoint {
+        return .{ .state = self.state, .turn = self.player.turn, .faces = self.player.faces, .cell = self.checkpoint.cell };
+    }
+
+    /// Setzt den Stein auf einen frueheren Stand. Die Fahne bleibt, wie sie ist.
+    pub fn restore(self: *World, to: Checkpoint) void {
+        const flag = self.checkpoint;
+        self.checkpoint = to;
+        self.respawn();
+        self.checkpoint = flag;
+        self.player.update(&self.shown, 0);
     }
 
     pub fn returnToCheckpoint(self: *World) void {
@@ -617,6 +633,15 @@ pub const World = struct {
         };
     }
 };
+
+/// false: von hier ist das Ziel sicher nicht mehr zu erreichen
+fn hopeful(level: *const Level, state: *const State) bool {
+    var solver: Solver = .{ .gpa = std.heap.c_allocator };
+    defer solver.deinit();
+    const s = (solver.solveFrom(level, state, 400_000) catch return true) orelse return false;
+    std.heap.c_allocator.free(s.moves);
+    return true;
+}
 
 fn lamp(pos: Vector3, radius: f32, c: rl.Color, power: f32) ren.Lamp {
     const k = power / 255.0;

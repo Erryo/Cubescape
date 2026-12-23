@@ -11,6 +11,9 @@ const Direction = rules.Direction;
 const player_mod = @import("../core/player.zig");
 const Icon = @import("../core/icons.zig").Icon;
 const Camera = @import("../core/camera.zig").Camera;
+const lvl = @import("../core/level.zig");
+const sceneries = @import("../core/scenery.zig");
+const Checkpoint = @import("../core/world.zig").Checkpoint;
 const World = @import("../core/world.zig").World;
 const skins = @import("../core/skins.zig");
 const Skin = skins.Skin;
@@ -20,7 +23,11 @@ const Ui = @import("../ui/ui.zig").Ui;
 const Mode = enum { playing, paused, done };
 
 /// So weit muss man wischen, damit der Stein kippt
-const SwipeLength = 70.0;
+const SwipeLength = 60.0;
+/// Kuerzester Abstand zwischen zwei Wischern, falls der Bildschirm beim Loslassen prellt
+const SwipePause = 0.12;
+/// So viele Zuege merkt sich der Tipp fuer den Weg aus einer Sackgasse
+const MaxHistory = 400;
 
 pub const GameScene = struct {
     world: World,
@@ -32,6 +39,12 @@ pub const GameScene = struct {
     queued: ?Direction,
     queued_for: f32,
     swipe: ?rl.Vector2,
+    swipe_pause: f32,
+    history: [MaxHistory]Checkpoint,
+    history_len: usize,
+    /// Mitte und Groesse des Levels, so wie es auf dem Bildschirm liegt
+    middle: rl.Vector3,
+    extent: [2]f32,
     /// Zeit seit dem Gewinnen
     done_time: f32,
     crowns: u8,
@@ -81,6 +94,9 @@ pub const GameScene = struct {
         self.queued = null;
         self.queued_for = 0;
         self.swipe = null;
+        self.swipe_pause = 0;
+        self.history_len = 0;
+        self.measure();
         self.done_time = 0;
         self.crown_sounds = 0;
         self.crowns = 0;
@@ -104,7 +120,7 @@ pub const GameScene = struct {
             if (self.mode == .playing) self.play(delta_time);
             self.notice_time -= delta_time;
             // Im allerersten Level zeigen Pfeile, was zu tun ist
-            if (self.mode == .playing and self.isFirst() and self.world.hint == null and self.world.idle()) self.world.hint = self.solveNext();
+            if (self.mode == .playing and self.isFirst() and self.world.hint == null and self.world.idle()) self.world.hint = self.solveNext(&self.world.state) catch null;
         }
         self.world.player.see_through = keys.check(.hide_player, .isDown) and self.mode == .playing;
         self.camera.shake = @max(self.camera.shake, self.world.shake);
@@ -135,25 +151,64 @@ pub const GameScene = struct {
         return GlobalState.playing == .catalog and GlobalState.playing.catalog == 0;
     }
 
-    /// Der naechste Zug auf dem kuerzesten Weg von hier zum Ziel
-    fn solveNext(self: *GameScene) ?Direction {
+    /// Der naechste Zug auf dem kuerzesten Weg vom Stand `from` zum Ziel, null = Sackgasse
+    fn solveNext(self: *GameScene, from: *const rules.State) !?Direction {
         var solver: Solver = .{ .gpa = self.allocator };
         defer solver.deinit();
-        const s = (solver.solveFrom(&self.world.level, &self.world.state, 150_000) catch null) orelse return null;
+        const s = (try solver.solveFrom(&self.world.level, from, 600_000)) orelse return null;
         defer self.allocator.free(s.moves);
         if (s.moves.len == 0) return null;
         const d = s.moves[0];
-        return if (self.world.state.confused > 0) d.inv() else d;
+        return if (from.confused > 0) d.inv() else d;
     }
 
     fn giveHint(self: *GameScene) void {
         if (!self.world.idle() or self.world.hint != null) return;
         GlobalState.audio.play(.click, 1);
-        if (self.solveNext()) |d| {
+        const next = self.solveNext(&self.world.state) catch return self.say("Das ist gerade selbst mir zu knifflig.");
+        if (next) |d| {
             self.world.hint = d;
             if (!self.helped) self.say("Mit Tipp gibt es höchstens 2 Kronen.");
             self.helped = true;
-        } else self.say(if (self.world.checkpoint.cell != null) "Von hier geht es nicht weiter. Zurück zur Fahne?" else "Von hier geht es nicht weiter. Starte neu!");
+        } else self.rescue();
+    }
+
+    /// Aus einer Sackgasse zurueck an die letzte Stelle, von der aus es noch einen Weg gibt.
+    /// Wer einmal in einer Sackgasse ist, bleibt drin, deshalb reicht eine Suche durch Halbieren.
+    fn rescue(self: *GameScene) void {
+        const now = self.world.state.moves;
+        while (self.history_len > 0 and self.history[self.history_len - 1].state.moves >= now) self.history_len -= 1;
+        var good: usize = 0;
+        var bad: usize = self.history_len;
+        while (good + 1 < bad) {
+            const k = (good + bad) / 2;
+            if ((self.solveNext(&self.history[k].state) catch null) != null) good = k else bad = k;
+        }
+        if (self.history_len == 0) return self.load();
+        self.world.restore(self.history[good]);
+        self.history_len = good;
+        self.helped = true;
+        self.say("Sackgasse! Zurück, wo es noch weiterging.");
+    }
+
+    /// Wie breit und tief das Level auf dem Bildschirm ist, von der Kamera aus gesehen
+    fn measure(self: *GameScene) void {
+        var buf: [lvl.MaxCells]rl.Vector3 = undefined;
+        const s = @sin(Camera.Default_Yaw);
+        const c = @cos(Camera.Default_Yaw);
+        var lo = [2]f32{ 1e9, 1e9 };
+        var hi = [2]f32{ -1e9, -1e9 };
+        for (sceneries.footprint(&self.world.level, &buf)) |p| {
+            const at = [2]f32{ p.x * c - p.z * s, p.x * s + p.z * c };
+            for (0..2) |k| {
+                lo[k] = @min(lo[k], at[k]);
+                hi[k] = @max(hi[k], at[k]);
+            }
+        }
+        const right = (lo[0] + hi[0]) / 2;
+        const near = (lo[1] + hi[1]) / 2;
+        self.middle = .{ .x = right * c + near * s, .y = 0.3, .z = -right * s + near * c };
+        self.extent = .{ hi[0] - lo[0] + 1.4, hi[1] - lo[1] + 1.4 };
     }
 
     fn say(self: *GameScene, text: [:0]const u8) void {
@@ -173,14 +228,26 @@ pub const GameScene = struct {
         const pressed = self.keyDirection(.isPressed);
         if (pressed) |d| self.queue(d);
         if (self.swipeDirection()) |d| self.queue(d);
+        self.swipe_pause -= dt;
         self.queued_for -= dt;
         if (self.queued_for <= 0) self.queued = null;
 
         if (!self.world.idle()) return;
         if (self.queued) |d| {
             self.queued = null;
-            self.world.move(d);
-        } else if (self.keyDirection(.isDown)) |d| self.world.move(d);
+            self.tumble(d);
+        } else if (self.keyDirection(.isDown)) |d| self.tumble(d);
+    }
+
+    fn tumble(self: *GameScene, d: Direction) void {
+        const now = self.world.snapshot();
+        // Nach einem Sturz oder an der Fahne sind spaetere Staende ungueltig
+        while (self.history_len > 0 and self.history[self.history_len - 1].state.moves >= now.state.moves) self.history_len -= 1;
+        if (self.history_len < MaxHistory) {
+            self.history[self.history_len] = now;
+            self.history_len += 1;
+        }
+        self.world.move(d);
     }
 
     /// Ein Zug waehrend der Animation wird kurz gemerkt.
@@ -207,8 +274,10 @@ pub const GameScene = struct {
         if (!ui.pointer.down) self.swipe = null;
         const d = ui.pos.subtract(from);
         if (d.length() < SwipeLength) return null;
-        // Weiterziehen kippt noch einmal
-        if (ui.pointer.down) self.swipe = ui.pos;
+        // Ein Wisch ist genau ein Zug, fuer den naechsten muss der Finger hoch
+        self.swipe = null;
+        if (self.swipe_pause > 0) return null;
+        self.swipe_pause = SwipePause;
         return self.screenDirection(d);
     }
 
@@ -275,14 +344,11 @@ pub const GameScene = struct {
             else => p.center,
         };
         target.y = 0.3;
-        // Bei kleinen Leveln ist alles im Bild, bei grossen folgt die Kamera dem Stein
-        const level = &self.world.level;
-        const wide: f32 = @floatFromInt(@max(level.width, level.length));
-        const span = std.math.clamp(wide, 6, 9);
-        const follow = std.math.clamp((wide - 5) * 0.1, 0.25, 0.55);
-        const middle: rl.Vector3 = .{ .x = (@as(f32, @floatFromInt(level.width)) - 1) / 2, .y = 0.3, .z = (@as(f32, @floatFromInt(level.length)) - 1) / 2 };
-        target = middle.lerp(target, follow);
-        var goal: Camera.Goal = .{ .target = target, .distance = Camera.fit(span * 1.5, span * 1.36, aspect) };
+        // Das ganze Level bleibt im Bild, die Kamera geht nur ein kleines Stueck mit
+        target = self.middle.lerp(target, 0.12);
+        const wide = @max(7.6, self.extent[0]) + 0.9;
+        const high = @max(5.5, self.extent[1]) * @sin(Camera.Default_Pitch) + 2.6;
+        var goal: Camera.Goal = .{ .target = target, .distance = Camera.fit(wide * 1.1, high * 1.2, aspect) };
         if (self.mode == .done) goal.distance *= 0.85;
         if (self.free) {
             goal.target = target.add(self.pan);
@@ -399,24 +465,65 @@ pub const GameScene = struct {
         } else self.drawHint(ui, m + left_w);
     }
 
-    /// Aufgeklappter Spielstein: Mitte ist der Boden, rundherum die Seiten, rechts aussen die Oberseite.
+    /// Der Stein, aufgeklappt und genauso gedreht wie der Boden im Level: In der Mitte liegt die Seite,
+    /// auf der er steht. Rundherum liegt in jeder Richtung die Seite, auf die er dort kippt.
     fn drawNet(self: *GameScene, ui: *Ui, left: f32, bottom: f32) void {
-        const s: f32 = 86;
-        const g: f32 = 8;
-        ui.block(.{ .x = left - 22, .y = bottom - 3 * (s + g) - 14, .width = 4 * (s + g) + 36, .height = 3 * (s + g) + 36 }, 12, theme.alpha(ui.colors.panel, 0.8));
-        const places = [6][2]f32{ .{ 1, 1 }, .{ 1, 0 }, .{ 2, 1 }, .{ 1, 2 }, .{ 0, 1 }, .{ 3, 1 } };
-        for (places, 0..) |p, i| {
-            const x = left + p[0] * (s + g);
-            const y = bottom - (3 - p[1]) * (s + g) + g;
+        const w: f32 = 430;
+        const h: f32 = 310;
+        ui.block(.{ .x = left - 24, .y = bottom - h + 22, .width = w, .height = h }, 12, theme.alpha(ui.colors.panel, 0.88));
+        const o: rl.Vector2 = .{ .x = left - 24 + w / 2 + 26, .y = bottom - h / 2 + 24 };
+        const places = [5][2]f32{ .{ 0, 0 }, .{ -1, 0 }, .{ 0, -1 }, .{ 1, 0 }, .{ 0, 1 } };
+        const size: f32 = 112;
+        const pulse = 0.5 + 0.5 * @sin(ui.time * 4);
+        for (0..6) |i| {
+            const small = i == 5;
+            const s: f32 = if (small) 74 else size;
+            const c: rl.Vector2 = if (small) .{ .x = left + 40, .y = bottom - h + 72 } else tilt(o, places[i][0] * s, places[i][1] * s);
             const color = theme.sides[self.world.player.faces[i]];
-            if (i == 0) ui.block(.{ .x = x - 7, .y = y - 7, .width = s + 14, .height = s + 14 }, 8, ui.colors.ink);
-            if (i != 0) ui.block(.{ .x = x - 3, .y = y - 3, .width = s + 6, .height = s + 6 }, 7, theme.mix(color, .black, 0.28));
-            ui.block(.{ .x = x, .y = y, .width = s, .height = s }, 7, color);
-            if (Icon.ofEffect(self.world.shown.sides[i])) |ic| {
-                ui.block(.{ .x = x + 7, .y = y + 7, .width = s - 14, .height = s - 14 }, 5, .{ .r = 24, .g = 26, .b = 34, .a = 255 });
-                ui.icon(ic, x + 14, y + 14, s - 28, theme.mix(player_mod.effectColor(self.world.shown.sides[i]), .white, 0.25));
+            const effect = self.world.shown.sides[i];
+            const dark: rl.Color = .{ .r = 24, .g = 26, .b = 34, .a = 255 };
+            if (i == 0) tiltedRect(c, -s * 0.56, -s * 0.56, s * 1.12, s * 1.12, ui.colors.ink);
+            tiltedRect(c, -s * 0.46, -s * 0.46, s * 0.92, s * 0.92, theme.mix(color, .black, 0.3));
+            tiltedRect(c, -s * 0.42, -s * 0.42, s * 0.84, s * 0.84, color);
+            if (Icon.ofEffect(effect)) |ic| {
+                const glow = player_mod.effectColor(effect);
+                tiltedRect(c, -s * 0.36, -s * 0.36, s * 0.72, s * 0.72, theme.mix(glow, .white, 0.5 * pulse));
+                tiltedRect(c, -s * 0.31, -s * 0.31, s * 0.62, s * 0.62, dark);
+                tiltedIcon(ic, c, s * 0.54, theme.mix(glow, .white, 0.35));
+            } else {
+                const rune: Icon = @enumFromInt(@intFromEnum(Icon.rune0) + @as(u8, self.world.player.faces[i]));
+                tiltedIcon(rune, c, s * 0.42, theme.mix(color, if (self.world.player.faces[i] == 0) .black else .white, 0.55));
             }
         }
+        ui.text("oben", left + 40, bottom - h + 108, 28, theme.alpha(ui.colors.ink, 0.7), .center);
+    }
+
+    /// Punkt auf einer Ebene, die so liegt wie der Boden im Level. u zeigt nach Sueden, v nach Westen.
+    fn tilt(o: rl.Vector2, u: f32, v: f32) rl.Vector2 {
+        const s = @sin(Camera.Default_Yaw);
+        const c = @cos(Camera.Default_Yaw);
+        const flat = @sin(Camera.Default_Pitch);
+        return .{ .x = o.x + u * c - v * s, .y = o.y + (u * s + v * c) * flat };
+    }
+
+    fn tiltedRect(o: rl.Vector2, u: f32, v: f32, w: f32, h: f32, color: rl.Color) void {
+        const a = tilt(o, u, v);
+        const b = tilt(o, u, v + h);
+        const c = tilt(o, u + w, v + h);
+        const d = tilt(o, u + w, v);
+        rl.drawTriangle(a, b, c, color);
+        rl.drawTriangle(a, c, d, color);
+    }
+
+    fn tiltedIcon(ic: Icon, c: rl.Vector2, size: f32, color: rl.Color) void {
+        const px = size / 11;
+        for (ic.rows(), 0..) |row, j| for (row, 0..) |ch, i| {
+            if (ch != '#') continue;
+            // Spalten laufen nach Osten, Zeilen nach Sueden, etwas groesser gegen Luecken
+            const u = -size / 2 + @as(f32, @floatFromInt(j)) * px;
+            const v = size / 2 - @as(f32, @floatFromInt(i + 1)) * px;
+            tiltedRect(c, u, v, px * 1.08, px * 1.08, color);
+        };
     }
 
     fn drawConfusion(self: *GameScene, ui: *Ui) void {
