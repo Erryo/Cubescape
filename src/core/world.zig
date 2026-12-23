@@ -415,11 +415,12 @@ pub const World = struct {
         const dx: f32 = @floatFromInt(v[0]);
         const dz: f32 = @floatFromInt(v[1]);
         const c = player_mod.centerOf(&self.shown);
+        // Das Zeichen zeigt ungedreht nach Norden
         const turn: f32 = switch (d) {
-            .north => std.math.pi / 2.0,
-            .south => -std.math.pi / 2.0,
-            .east => 0,
-            .west => std.math.pi,
+            .north => 0,
+            .west => std.math.pi / 2.0,
+            .south => std.math.pi,
+            .east => -std.math.pi / 2.0,
         };
         // Einer schwebt ueber dem Stein, die am Boden koennen dahinter verschwinden
         const bob = 0.5 + 0.5 * @sin(self.time * 5);
